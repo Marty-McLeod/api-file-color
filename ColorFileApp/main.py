@@ -11,7 +11,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import ValidationError
 from typing import Annotated
 import shutil
+
 from dotenv import load_dotenv
+from config import get_settings
+
 import resend
 from resend.exceptions import ResendError
 import pathlib as plb
@@ -22,6 +25,8 @@ from models import  PayloadWrapperListType, EmailMessage, EmailAddress
 from file_processing import file_color_processor
 from utils.file_functions import load_dict_from_json
 from utils.validate_email import validate_email_address
+from utils.validate_api_key import validate_api_key
+
 
 import db_models
 from db_models import Users, UserRequest
@@ -44,31 +49,7 @@ def get_db():
     finally:
         db.close()
 
-# Validates an API key received as a URL path ("Query") param
-# Default: returns Boolean True/False. Set to False to 
-# return a string status value instead
-def validate_api_key(apikey: str, return_str=False):
-    db = SessionLocal()
-    result = db.query(Users).filter(Users.api_key == apikey).first()
-    db.close()
-    
-    # Returns false on user record not found or is not yet activated
-    # Returns true if apikey is found AND active state
-    match return_str:
-        case False:
-            if (result is None) or (result.active == False):
-                return False
-            elif (result is not None) and (result.active == True):
-                return True
-        case True:
-            if (result is None):
-                return "not found"
-            elif (result is not None) and (result.active == False):
-                return "not activated"
-            elif (result is not None) and (result.active == True):
-                return "active"
             
-
 db_dependency = Annotated[Session, Depends(get_db)]
 # user_dependency = Annotated[Session, Depends(get_current_user)] # for use with from .auth import get_current_user
 
@@ -105,15 +86,51 @@ except NameError:
 # Create validator instance
 doc_validator = DocumentValidator(max_size=25 * 1024 * 1024)  # 25MB limit
 
-# Enable the FastAPI logger for debugging
-logging.basicConfig(level=logging.DEBUG)
-logger = logging.getLogger(__name__)
+# ==========================================================
+# Environment file conig. values loaded here, via Pydantic settings
+# class values
+settings = get_settings()
+
+# Configures the FastAPI router/routers, based on dev/prod. mode
+print(">> settings.app_env:", settings.app_env)
+print(">> .dev_mode:", settings.dev_mode)
 
 
 app = FastAPI(
     root_path="/api",
     title="FastAPI file upload API",
+    # Dev mode-only items here
+    docs_url="/docs" if settings.dev_mode else None,
+    redoc_url="/redocs" if settings.dev_mode else None,
+    openapi_url="/openapi.json" if settings.dev_mode else None
 )
+
+# Dev-only routes, used for testing
+if settings.dev_mode:    
+    from routers.dev_routes import router as dev_router
+    app.include_router(dev_router)
+
+    # ==== Middleware for logging or deubgging purposes ====
+    # Enable the FastAPI logger for debugging
+    logging.basicConfig(level=logging.DEBUG)
+    logger = logging.getLogger(__name__)
+
+    @app.middleware("http")
+    async def log_requests(request: Request, call_next):
+        logger.info(f"Request: {request.method} {request.url}")
+        body = await request.body()
+        if body:
+            logger.info(f"Body: {body.decode()}")
+        response = await call_next(request)
+        logger.info(f"Response status: {response.status_code}")
+        return response
+
+
+# - Configurations for using the Resend service to send emails
+# resend.api_key = os.getenv("RESEND_API_KEY")
+resend.api_key = settings.resend_api_key
+
+
 origins = ["http://localhost:5173"]
 
 app.add_middleware(
@@ -124,119 +141,17 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Configurations for using the Resend service to send emails
-load_dotenv()
-resend.api_key = os.getenv("RESEND_API_KEY")
 
-# ==== FASTAPI COURSE EXAMPLE CODE HERE ====
-# example DB query in endpoing
-# @app.get("/", status_code=status.HTTP_200_OK)
-# async def read_all(db: db_dependency):
-#     return db.query(Users).all()
-
-# Read a single user record from active Users DB, with explicit HTTP response
-# code and only a valid integer
-# @app.get("/user/{user_id}", status_code=status.HTTP_200_OK)
-# async def read_user(db: db_dependency, user_id: int = Path(gt=0)):
-#     user_model = db.query(Users).filter(Users.id == user_id).first()
-
-#     if user_model is not None:
-#         return user_model
-#     raise HTTPException(status_code=404, detail="No active User record found.")
-
-# POST (create) a single new User record
-# @app.post("/user", status_code=status.HTTP_200_OK)
-# async def create_user(db: db_dependency, user_request: UserRequest):
-#     user_model = Users(**user_request.model_dump())
-#     db.add(user_model)
-#     db.commit()
-    
-# PATCH (PUT, update) a single User record
-# @app.put("/user/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
-# async def update_user(db: db_dependency, 
-#                       user_request: UserRequest,
-#                       user_id: int = Path(gt=0)):
-#     user_model = db.query(Users).filter(Users.id == user_id).first()
-#     if user_model is None:
-#         raise HTTPException(status_code=404, detail="User not found.")
-    
-#     user_model.api_key = user_request.api_key
-#     user_model.email = user_request.email
-#     user_model.auth_level = user_request.auth_level
-#     user_model.active = user_request.active
-    
-#     db.add(user_model)
-#     db.commit()
-
-
-
-# 
-# @app.delete("/user/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
-# async def delete_user(db: db_dependency, user_id: int = Path(gt=0)):
-#     user_model = db.query(Users).filter(Users.id == user_id).first()
-#     if user_model is None:
-#         raise HTTPException(status_code=404, detail="User not found.")
-    
-#     db.query(Users).filter(Users.id == user_id).delete()
-#     db.commit()
-# ==== END FASTAPI COURSE EXAMPLE CODE ====
-    
-    
-    
-# @app.exception_handler(RequestValidationError)
-# async def validation_exception_handler(request: Request, exc: RequestValidationError):
-#     errors = {}
-#     for err in exc.errors():
-#         loc = [p for p in err["loc"] if p not in ("body", "query", "path", "header", "cookie")]
-#         field = ".".join(str(p) for p in loc) or "__root__"
-#         # first error per field wins; keep it simple for the UI
-#         errors.setdefault(field, err["msg"])
-#     return JSONResponse(
-#         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-#         content={"errors": errors},
-#     )
-
-
-# ==== Middleware for logging or deubgging purposes ====
-@app.middleware("http")
-async def log_requests(request: Request, call_next):
-    logger.info(f"Request: {request.method} {request.url}")
-    body = await request.body()
-    if body:
-        logger.info(f"Body: {body.decode()}")
-    response = await call_next(request)
-    logger.info(f"Response status: {response.status_code}")
-    return response
 
 # ========================
 # ==== GET endpoints ====
+
+# Returns a "hello world" type message to verify the endpoint can
+# be reached & API is functional
 @app.get("/message")
 def read_test():
     return { "message": "Hello from FastAPI & ColorSwap!" }
 
-@app.get("/email-test")
-def send_email():
-    resend_status = ""
-    
-    test_params: resend.Emails.SendParams = {
-        "from": "Acme <onboarding@resend.dev>",
-        "to": ["delivered@resend.dev"],
-        "subject": "Hello world",
-        "html": "<strong>it works!</strong>",
-    }
-    
-    try:
-        email = resend.Emails.send(test_params)
-        resend_status = "Email sent"
-    except ResendError as error:
-        resend_status = error.message
-        
-    return(
-        {
-            "email_status": resend_status
-        }
-    )
-    
 
 @app.get("/activate")
 async def activate_api_key(db: db_dependency, 
@@ -286,7 +201,7 @@ def create_user_and_key(db: db_dependency, email_address: EmailAddress):
     # characters expected. Raise HTTP error if invalid
     if not validate_email_address(email_address.email):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                            detail=f"Email address '{email}' has bad characters or format."
+                            detail=f"Email address '{email_address.email}' has bad characters or format."
                             )
     
     # Generate a simple API key and verify not alredy in User DB
@@ -342,32 +257,6 @@ def create_user_and_key(db: db_dependency, email_address: EmailAddress):
     )
 
 
-@app.post("/send")
-def send_email(email_payload: EmailMessage):
-    resend_status = ""
-    
-    email_params: resend.Emails.SendParams = {    
-        "from": EMAIL_FROM_FIELD,
-        "to": email_payload.to,
-        "subject": email_payload.subject,
-        "html": email_payload.html
-    }
-
-    try:
-        smtp_response = resend.Emails.send(email_params)
-        resend_status = "Email sent!"
-    except ResendError as error:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
-                            detail=error.message)
-        
-    return(
-        {
-            "email_status": resend_status,
-        }
-    )
-
-
-
 # Receives a POST request with color options in body
 @app.post("/upload/options")
 async def receive_file_options(options_payload: PayloadWrapperListType):
@@ -379,137 +268,9 @@ async def receive_file_options(options_payload: PayloadWrapperListType):
         "received": {
             "options_payload": options_payload,
         }
-        # "hex_rgb": options.hex_rgb,
-        # "hex_hsl": options.hex_hsl,
-        # "lightdark_hex": options.lightdark_hex,
-        # "colorswap_hex": options.colorswap_hex
     }
 
-# # Accepts a request and body contains a file upload + JSON option parameters
-# @app.post("/upload/eval-file")
-# async def upload_file_and_options(options: Options, file: UploadFile = File(...)):
-#     option_params = options
-#     # .... insert code here...
-    
-#     content = await file.read()
-    
-#     return {
-#         "option_params": {
-#                     "hex_rgb": options.hex_rgb,
-#                     "hex_hsl": options.hex_hsl,
-#                     "lightdark_hex": options.lightdark_hex,
-#                     "colorswap_hex": options.colorswap_hex
-#         },
-#         "file_params": {
-#             "name": file.filename,
-#             "content": content
-#         }
-#     }
-    
-# Accepts a request with supplied data in the body:
-# 1. Stringified JSON structure 'options' containing user options for color functions
-# 2. A file containing text w/ color codes to be affected by the functions
-@app.post("/upload/file")
-async def upload_single_file(options_payload: str = Form(...), file: UploadFile = File(...)):
-    """
-    Uploads color task options (JSON object) and a single file.
-    The uploaded file is validated as the correct type and that its content is accessible.
-    
-    NOTE!: JSON cannot be sent alongside a file/files in the body as the FastAPI uses the
-    standard HTTP form structure. There are work-arounds, including here where the JSON
-    object is stringified (converted to a single string) on the client side, then sent as
-    form data to be extracted here. 
-    
-    The Pydantic model 'Options' is still used to validate data,
-    just that it is no longer immediately done.
-    """
-    
-    # As the JSON options data is sent as a string, validate it (parsed) as JSON for the
-    # Pydantic model, Options
-    try:
-        PayloadWrapperListType.model_validate_json(options_payload)
-    except ValidationError as e:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=jsonable_encoder(e.errors())
-        )
-        
-    options_dict = json.loads(options_payload)
-    # logger.info("options_valid:", str(options_dict))
-    
-    # Validate the file sent via the body of the request
-    if file:
-        validation = await doc_validator.validate_file(file)
 
-        # # Raise/return HTTP error if an error condition exists for the file. validation()
-        # # supplies error messages which are returned to the client/user.
-        if not validation["valid"]:
-            raise HTTPException(
-                status_code=400,
-                detail={
-                        "message": f"File validation failed for '{file.filename}'", 
-                        "errors": validation["errors"]
-                        }
-            )
-
-    # # == Validation has passed ==
-    # # Create unique temp filename to prevent conflicts
-    file_ext = plb.Path(file.filename).suffix # NOTE: Includes '.'!
-    file_prefix = file.filename[:-4]
-    
-    # unique_filename = f"{uuid.uuid4()}{file_ext}"
-    temp_filename = f"{file_prefix}{format(random.randrange(9999), "04d")}{file_ext}"
-    output_filename = f"{file_prefix}_output{file_ext}"
-        
-    file_path = UPLOAD_DIR / temp_filename
-    
-    try:
-        with open(file_path, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
-            
-    except Exception as e:
-        raise HTTPException(
-            status_code = 400,
-            detail = f"Failed to save file: {str(e)}"
-        )
-        
-    # Call color functions as needed; iterate through options object
-    # & determine tasks needed
-    logfile_path = f"{UPLOAD_DIR}/{file_prefix}_logfile.txt"
-    
-    # logger.info("logfile_path:", logfile_path)
-    # logger.info("output_filename:", output_filename)
-    # Calls the top color processing function for the following parameters:
-    # target filename: the original filename received, file_path: current file (source) file location/name,
-    # JSON options object (dictionary), path to create a logfile/name
-    
-    file_color_processor(output_filename, file_path, options_dict, logfile_path, white_filename="", black_filename="", color_name_dict=COLOR_NAME_DICT)
-    
-    # Delete the source file
-    try:
-        os.remove(file_path)
-    except:
-        raise FileNotFoundError(f"{file_path} was not found.")
-        
-        
-    
-    # return {
-    #     "success": True,
-    #     "original_filename": file.filename,
-    #     "stored_filename": temp_filename,
-    #     "content_type": file.content_type,
-    #     "size": file.size,
-    #     "upload_time": datetime.utcnow().isoformat(),
-    #     "location": str(file_path)
-    # }
-    
-    return FileResponse(
-        path=output_filename,
-        filename=os.path.basename(output_filename),
-        media_type="text/plain"
-    )
-    
-    
 # Accepts a request with supplied data in the body:
 # 1. Stringified JSON structure 'options' containing user options for color functions
 # 2. 1+ files containing text w/ color codes to be affected by the functions
@@ -618,25 +379,18 @@ async def upload_multiple_files(options: str = Form(...), files: list[UploadFile
         
         
     
-    # return {
-    #     "success": True,
+    return {
+        "success": True,
     #     "original_filename": file.filename,
     #     "stored_filename": temp_filename,
     #     "content_type": file.content_type,
     #     "size": file.size,
     #     "upload_time": datetime.utcnow().isoformat(),
     #     "location": str(file_path)
-    # }
+    }
     
     # return FileResponse(
     #     path=output_filename,
     #     filename=os.path.basename(output_filename),
     #     media_type="text/plain"
     # )
-
-
-# ==== PUT endpoints ====
-
-# ==== PATCH endpoints ====
-
-# ==== DELETE endpoints ====

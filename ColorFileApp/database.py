@@ -1,10 +1,12 @@
 from sqlalchemy import create_engine  # Opens connection/interface with DB
 from sqlalchemy.orm import sessionmaker # 
 from sqlalchemy.ext.declarative import declarative_base
+from config import get_settings
 
+settings = get_settings()
 
-
-SQLALCHEMY_DATABASE_URL = "sqlite:///./users.db"
+# SQLALCHEMY_DATABASE_URL = "sqlite:///./users.db"
+SQLALCHEMY_DATABASE_URL = settings.database_url
 
 engine = create_engine(SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False})
 
