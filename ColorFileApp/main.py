@@ -4,10 +4,12 @@ from fastapi import (
     status, Depends, Path, Query
 )
 
-from fastapi.responses import JSONResponse, FileResponse
+from fastapi.responses import JSONResponse, FileResponse, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware
+
 from pydantic import ValidationError
 from typing import Annotated
 import shutil
@@ -22,11 +24,13 @@ import random, json, os, logging
 
 from validators import DocumentValidator
 from models import  PayloadWrapperListType, EmailMessage, EmailAddress
+
 from file_processing import file_color_processor
 from utils.file_functions import load_dict_from_json
 from utils.validate_email import validate_email_address
 from utils.validate_api_key import validate_api_key
-
+from utils.zipfiles import zipfiles
+from utils.format_options import format_options
 
 import db_models
 from db_models import Users, UserRequest
@@ -71,9 +75,13 @@ curl -d @data.json http://127.0.0.1:8000/api/upload/single
 
 """
 
-# Create our upload directory
+# Create our upload & output directories
 UPLOAD_DIR = plb.Path("uploads")
 UPLOAD_DIR.mkdir(exist_ok=True)
+
+OUTPUT_DIR = plb.Path("output")
+OUTPUT_DIR.mkdir(exist_ok=True)
+
 
 # Initially load the color names JSON file as a dict:
 # Assumes it is loaded in the same directory
@@ -92,10 +100,6 @@ doc_validator = DocumentValidator(max_size=25 * 1024 * 1024)  # 25MB limit
 settings = get_settings()
 
 # Configures the FastAPI router/routers, based on dev/prod. mode
-print(">> settings.app_env:", settings.app_env)
-print(">> .dev_mode:", settings.dev_mode)
-
-
 app = FastAPI(
     root_path="/api",
     title="FastAPI file upload API",
@@ -106,25 +110,37 @@ app = FastAPI(
 )
 
 # Dev-only routes, used for testing
+if settings.dev_mode:
+    # ==== Middleware for logging or deubgging purposes ====
+    # Enable the FastAPI logger for debugging
+    logging.basicConfig(level=logging.DEBUG)
+    logger = logging.getLogger(__name__)    
+
 if settings.dev_mode:    
     from routers.dev_routes import router as dev_router
     app.include_router(dev_router)
 
-    # ==== Middleware for logging or deubgging purposes ====
-    # Enable the FastAPI logger for debugging
-    logging.basicConfig(level=logging.DEBUG)
-    logger = logging.getLogger(__name__)
+        # async def log_requests(self, request: Request, call_next):
+        #     logger.info(f"Request: {request.method} {request.url}")
+        #     body = await request.body()
+        #     if body:
+        #         logger.info(f"Body: {body.decode()}")
+        #     response = await call_next(request)
+        #     logger.info(f"Response status: {response.status_code}")
+        #     return response
 
-    @app.middleware("http")
-    async def log_requests(request: Request, call_next):
-        logger.info(f"Request: {request.method} {request.url}")
-        body = await request.body()
-        if body:
-            logger.info(f"Body: {body.decode()}")
-        response = await call_next(request)
-        logger.info(f"Response status: {response.status_code}")
-        return response
+    # @app.middleware("http")
+    class LoggingMiddleware(BaseHTTPMiddleware):
+        async def dispatch(self, request: Request, call_next):
+            logger.info(f"Request: {request.method} {request.url}")
+            body = await request.body()
+            if body:
+                logger.info(f"Body: {body.decode()}")
+            response = await call_next(request)
+            logger.info(f"Response status: {response.status_code}")
+            return response
 
+    app.add_middleware(LoggingMiddleware)
 
 # - Configurations for using the Resend service to send emails
 # resend.api_key = os.getenv("RESEND_API_KEY")
@@ -275,7 +291,7 @@ async def receive_file_options(options_payload: PayloadWrapperListType):
 # 1. Stringified JSON structure 'options' containing user options for color functions
 # 2. 1+ files containing text w/ color codes to be affected by the functions
 @app.post("/upload/files")
-async def upload_multiple_files(options: str = Form(...), files: list[UploadFile] = File(...)):
+async def upload_multiple_files(options_payload: str = Form(...), files: list[UploadFile] = File(...)):
     """
     Uploads color task options (JSON object) and multiple files.
     The uploaded files are validated as the correct type and that their content is accessible.
@@ -300,15 +316,20 @@ async def upload_multiple_files(options: str = Form(...), files: list[UploadFile
     # As the JSON options data is sent as a string, validate it (parsed) as JSON for the
     # Pydantic model, Options
     try:
-        PayloadWrapperListType.model_validate_json(options)
+        json_options_payload = PayloadWrapperListType.model_validate_json(options_payload)
     except ValidationError as e:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=jsonable_encoder(e.errors())
         )
         
-    options_dict = json.loads(options)
+    options_array = json_options_payload.model_dump()
+    
+    
     # logger.info("options_valid:", str(options_dict))
+    # Format the options array (now an array of Python dicts after Pydantic validation)
+    # as a single dict with with nested dicts for the larger option options
+    options_dict = format_options(options_array["options"])
     
     # Validate each file sent via the body of the request
     if files:
@@ -334,6 +355,7 @@ async def upload_multiple_files(options: str = Form(...), files: list[UploadFile
     output_filenames = []
     temp_file_paths = []
     logfile_paths = []
+    output_file_paths = []
     
     for i, file in enumerate(files):
         file_exts.append(plb.Path(file.filename).suffix) # NOTE: Includes '.'!
@@ -345,7 +367,8 @@ async def upload_multiple_files(options: str = Form(...), files: list[UploadFile
         output_filenames.append(f"{file_prefixes[i]}_output{file_exts}")
             
         temp_file_paths.append(UPLOAD_DIR / temp_filenames[i])
-    
+        output_file_paths.append(OUTPUT_DIR / output_filenames[i])
+        
         # Save file to the local path for storage. Return HTTP error if this fails.
         try:
             with open(temp_file_paths[i], "wb") as buffer:
@@ -357,18 +380,15 @@ async def upload_multiple_files(options: str = Form(...), files: list[UploadFile
                 detail = f"Failed to save file '{files[i].filename}': {str(e)}"
             )
         
-        logfile_paths = f"{UPLOAD_DIR}/{file_prefixes[i]}_logfile.txt"
+        # logfile_paths = f"{UPLOAD_DIR}/{file_prefixes[i]}_logfile.txt"
+        logfile_paths = f"{OUTPUT_DIR}/{file_prefixes[i]}_logfile.txt"
     
-    # Consolidate all logfiles into one if > 1 have been processed
-
-        
-        
         
     # Calls the top color processing function for the following parameters:
     # target filename: the original filename received, file_path: current file (source) file location/name,
     # JSON options object (dictionary), path to create a logfile/name
     for temp_file in enumerate(temp_file_paths):
-        file_color_processor(output_filenames[i], temp_file, options_dict, logfile_paths[i], \
+        file_color_processor(output_file_paths[i], temp_file, options_dict, logfile_paths[i], \
             white_filename="", black_filename="", color_name_dict=COLOR_NAME_DICT)
     
         # Delete the source file
@@ -377,17 +397,29 @@ async def upload_multiple_files(options: str = Form(...), files: list[UploadFile
         except:
             raise FileNotFoundError(f"{temp_file_paths[i]} was not found when deleting temp file.")
         
-        
+    # Consolidate all logfiles into one if > 1 have been processed
+       
+    # assumes all are now consolidated
+    logfile_path = OUTPUT_DIR / "logfile.txt"    
+    output_file_paths.append(logfile_path)
     
-    return {
-        "success": True,
+    zip_out = zipfiles(output_file_paths, "colorswap.zip")
+    
+    return Response(
+        zip_out, 
+        media_type="application/x-zip-compressed",
+        headers={ "Content-Disposition": 'attachment;filename=colorswap.zip' }
+    )
+    
+    # return {
+    #     "success": True,
     #     "original_filename": file.filename,
     #     "stored_filename": temp_filename,
     #     "content_type": file.content_type,
     #     "size": file.size,
     #     "upload_time": datetime.utcnow().isoformat(),
     #     "location": str(file_path)
-    }
+    # }
     
     # return FileResponse(
     #     path=output_filename,
