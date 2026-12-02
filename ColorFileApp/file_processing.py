@@ -50,12 +50,16 @@ def file_color_processor(target_filename, source_filename, options, logfile_name
 
     # If 'logfile_name_path' is supplied, check for an existing log file. If true, delete it as 
     # a new one will be created & appended to.
+    print("**logfile_name_path:", logfile_name_path)
+    print("==File found?:", os.path.isfile(logfile_name_path))
+          
+    
     if logfile_name_path:
         if os.path.isfile(logfile_name_path):
             os.remove(logfile_name_path)
             print(f"Previous file {logfile_name_path} found and deleted. Starting new log file.")
         else:
-            print(f"Previous {logfile_name_path} not found; no action taken.")
+            print(f"Previous {logfile_name_path} not found; no delete required.")
         
     # Check for a whitelist or blacklist file. If found, validate JSON format. Loads the 
     # Default is no lists, so set them to None initially

@@ -5,7 +5,8 @@ only in development (APP_ENV .env variable value)
 from fastapi import (
     FastAPI, APIRouter, File, UploadFile, 
     HTTPException, Request, Form, 
-    status, Depends, Path, Query
+    status, Depends, Path, Query,
+    Response
 )
 
 from models import EmailMessage, PayloadWrapperListType
@@ -21,9 +22,12 @@ import resend
 from resend.exceptions import ResendError
 
 from auth.api_key import EMAIL_FROM_FIELD
-from main import doc_validator, UPLOAD_DIR, COLOR_NAME_DICT
+from main import doc_validator, UPLOAD_DIR, OUTPUT_DIR, COLOR_NAME_DICT
 from file_processing import file_color_processor
 from utils.format_options import format_options
+from utils.file_functions import (
+    append_log_files, cleanup_files, zipfiles
+)
 
 import logging
 
@@ -145,6 +149,7 @@ async def upload_single_file(options_payload: str = Form(...), file: UploadFile 
     output_filename = f"{file_prefix}_output{file_ext}"
         
     file_path = UPLOAD_DIR / temp_filename
+    output_filepath = OUTPUT_DIR / output_filename
     
     try:
         with open(file_path, "wb") as buffer:
@@ -158,7 +163,7 @@ async def upload_single_file(options_payload: str = Form(...), file: UploadFile 
         
     # Call color functions as needed; iterate through options object
     # & determine tasks needed
-    logfile_path = f"{UPLOAD_DIR}/{file_prefix}_logfile.txt"
+    logfile_path = f"{OUTPUT_DIR}/{file_prefix}_logfile.txt"
     
     # logger.info("logfile_path:", logfile_path)
     # logger.info("output_filename:", output_filename)
@@ -166,7 +171,7 @@ async def upload_single_file(options_payload: str = Form(...), file: UploadFile 
     # target filename: the original filename received, file_path: current file (source) file location/name,
     # JSON options object (dictionary), path to create a logfile/name
     
-    file_color_processor(output_filename, file_path, options_dict, logfile_path, white_filename="", black_filename="", color_name_dict=COLOR_NAME_DICT)
+    file_color_processor(output_filepath, file_path, options_dict, logfile_path, white_filename="", black_filename="", color_name_dict=COLOR_NAME_DICT)
     
     # Delete the source file
     try:
@@ -174,20 +179,23 @@ async def upload_single_file(options_payload: str = Form(...), file: UploadFile 
     except:
         raise FileNotFoundError(f"{file_path} was not found.")
         
-        
+    logfile_paths = [logfile_path, OUTPUT_DIR/"test_logfile.txt"]
     
-    return {
-        "success": True,
-        "original_filename": file.filename,
-        "stored_filename": temp_filename,
-        "content_type": file.content_type,
-        "size": file.size,
-        "upload_time": datetime.utcnow().isoformat(),
-        "location": str(file_path)
-    }
+    # Consolidate all log files into one
+    logs_all_path = append_log_files(logfile_paths, OUTPUT_DIR)
     
-#     # return FileResponse(
-#     #     path=output_filename,
-#     #     filename=os.path.basename(output_filename),
-#     #     media_type="text/plain"
-#     # )
+    # assumes all are now consolidated
+    output_filepaths = [output_filepath, logs_all_path]
+    
+    # zip files
+    zip_out = zipfiles(output_filepaths, "colorswap_file.zip")
+    
+    # Delete all temp & output files here.
+    cleanup_files(OUTPUT_DIR)
+    
+    # Return a response of type application (zip file) & attachment
+    return Response(
+        zip_out, 
+        media_type="application/x-zip-compressed",
+        headers={ "Content-Disposition": 'attachment; filename=colorswap_file.zip' }
+    )

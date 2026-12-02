@@ -1,4 +1,8 @@
 import json
+import os, io, zipfile
+from pathlib import Path
+import glob
+
 
 # Open the color names file and loads as a dictionary object for reference use
 def load_dict_from_json(filename, dict_name="") -> dict:
@@ -53,9 +57,13 @@ def write_log_file(logfile_namepath, data_object, source_filename="", style="", 
                 file.write("\nERROR REPORT:\n")
                 # iterate over each record's keys & values for the error stats, write all errors in the value
                 # (list of strings) out for each error number (key string)
-                for k,v in data_object[record]["error_stats"].items():
-                    # Output as <error num>: <error string, error string, ...>
-                    file.write(f"{k:>2}: {'\n    '.join(v)}\n")
+                # If no errors are found, print a "no errors" type message
+                if len(data_object[record]["error_stats"].items()) == 0:
+                    file.write("(No errors)\n")
+                else:
+                    for k,v in data_object[record]["error_stats"].items():
+                        # Output as <error num>: <error string, error string, ...>
+                        file.write(f"{k:>2}: {'\n    '.join(v)}\n")
                     
                 file.write("\n")
 
@@ -82,3 +90,82 @@ def write_log_file(logfile_namepath, data_object, source_filename="", style="", 
                 file.write("\n\n")
             
         file.write("\n")
+        
+            
+def append_log_files(logfile_namepaths, output_dir, logfile_name="logs_all.txt"):
+    '''
+    Given a list of filepaths/filenames, creates a consolidated single log file
+    containing all in the list. Saved in output_dir location.
+    
+    Returns optional path to the output file.
+    '''
+    output_namepath = output_dir / logfile_name
+    
+    # Loop and for each source log file, open output file for appending,
+    # then write all lines in source file. Follow by closing source file
+    # (with )
+    for logfile_path in logfile_namepaths:
+        if os.path.exists(logfile_path):
+            with open(output_namepath, "a+") as newfile:
+                src_file = open(logfile_path, "r")
+                for line in src_file:
+                    newfile.write(line)
+                newfile.write("\n")
+                
+                src_file.close()
+    
+    return output_dir / logfile_name
+
+
+def cleanup_files(dir_path, files: list = None, ext_types: list = None):
+    '''
+    Given a target directory, deletes specified files and/or types of files
+    (based on file extensions supplied).
+    
+    If neither are specified, deletes all all files in directory.
+    '''
+    # Deletes files of a given file name
+    if files and len(files):
+        for file in files:
+            if os.path.exists():
+                os.remove(dir_path / file)
+                
+    # Deletes all files of a given extension type
+    if ext_types and len(ext_types):
+        for ext in ext_types:
+            for file_path in glob.glob(dir_path / f"*.{ext}"):
+                if os.path.exists(file_path):
+                    os.remove(file_path)
+                    
+    # Deletes all files in directory
+    # gets all items in the dir, then checks if each is a file
+    # If true, file is removed
+    for item in os.listdir(dir_path):
+        # for each item in dir, get filepath
+        path = os.path.join(dir_path, item)
+        # Delete if a file (not a dir)
+        if os.path.isfile(path):
+            os.remove(path)
+            print("Deleted:", f"{path}")
+            
+            
+# Takes a list of file path/name strings and zips the files in
+# order to be returned from an endpoint as a file upload request
+# response
+def zipfiles(filenames: list, zipfile_name = "files.zip"):
+   # Create a bytes buffer in memory (avoids storing file on disk)
+    zip_buffer = io.BytesIO()
+    zip = zipfile.ZipFile(zip_buffer, "w")
+    
+    for filepath in filenames:
+        # Split file path & name strings
+        filedir, fname, = os.path.split(filepath)
+        
+        # Get the file located at path w/ file name
+        # and write the file to the ZIP archive with same name
+        zip.write(filepath, fname)
+        
+    # Close to ensure all files are written            
+    zip.close()
+    
+    return zip_buffer.getvalue()            
