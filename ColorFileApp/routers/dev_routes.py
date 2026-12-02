@@ -22,7 +22,11 @@ import resend
 from resend.exceptions import ResendError
 
 from auth.api_key import EMAIL_FROM_FIELD
-from main import doc_validator, UPLOAD_DIR, OUTPUT_DIR, COLOR_NAME_DICT
+from main import (
+    doc_validator, UPLOAD_DIR, OUTPUT_DIR, COLOR_NAME_DICT,
+    ZIPFILE_NAME
+)
+
 from file_processing import file_color_processor
 from utils.format_options import format_options
 from utils.file_functions import (
@@ -146,7 +150,8 @@ async def upload_single_file(options_payload: str = Form(...), file: UploadFile 
     
     # unique_filename = f"{uuid.uuid4()}{file_ext}"
     temp_filename = f"{file_prefix}{format(random.randrange(9999), "04d")}{file_ext}"
-    output_filename = f"{file_prefix}_output{file_ext}"
+    # output_filename = f"{file_prefix}_output{file_ext}"
+    output_filename = f"{file_prefix}.{file_ext}"
         
     file_path = UPLOAD_DIR / temp_filename
     output_filepath = OUTPUT_DIR / output_filename
@@ -177,25 +182,23 @@ async def upload_single_file(options_payload: str = Form(...), file: UploadFile 
     try:
         os.remove(file_path)
     except:
-        raise FileNotFoundError(f"{file_path} was not found.")
-        
-    logfile_paths = [logfile_path, OUTPUT_DIR/"test_logfile.txt"]
+        raise FileNotFoundError(f"{file_path} was not found when deleting temp file.")
     
     # Consolidate all log files into one
-    logs_all_path = append_log_files(logfile_paths, OUTPUT_DIR)
+    # logs_all_path = append_log_files(logfile_paths, OUTPUT_DIR)
     
-    # assumes all are now consolidated
-    output_filepaths = [output_filepath, logs_all_path]
+    # Set all output files in a file path list for zipping
+    output_filepaths = [output_filepath, logfile_path]
     
     # zip files
-    zip_out = zipfiles(output_filepaths, "colorswap_file.zip")
+    zip_out = zipfiles(output_filepaths, f"{ZIPFILE_NAME}")
     
-    # Delete all temp & output files here.
+    # Delete all temp & output files in the output directory
     cleanup_files(OUTPUT_DIR)
     
     # Return a response of type application (zip file) & attachment
     return Response(
         zip_out, 
         media_type="application/x-zip-compressed",
-        headers={ "Content-Disposition": 'attachment; filename=colorswap_file.zip' }
+        headers={ "Content-Disposition": f"attachment; filename=c{ZIPFILE_NAME}" }
     )

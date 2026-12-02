@@ -26,10 +26,13 @@ from validators import DocumentValidator
 from models import  PayloadWrapperListType, EmailMessage, EmailAddress
 
 from file_processing import file_color_processor
-from utils.file_functions import load_dict_from_json
+from utils.file_functions import (
+    load_dict_from_json, zipfiles,
+    cleanup_files, append_log_files
+)
+
 from utils.validate_email import validate_email_address
 from utils.validate_api_key import validate_api_key
-from utils.zipfiles import zipfiles
 from utils.format_options import format_options
 
 import db_models
@@ -82,6 +85,8 @@ UPLOAD_DIR.mkdir(exist_ok=True)
 OUTPUT_DIR = plb.Path("output")
 OUTPUT_DIR.mkdir(exist_ok=True)
 
+# Zip file name for multi-file response
+ZIPFILE_NAME = "colorfile.zip"
 
 # Initially load the color names JSON file as a dict:
 # Assumes it is loaded in the same directory
@@ -364,7 +369,8 @@ async def upload_multiple_files(options_payload: str = Form(...), files: list[Up
         # unique_filename = f"{uuid.uuid4()}{file_ext}"
         # Create unique temporary filenames for processing work + target output filenames
         temp_filenames.append(f"{file_prefixes[i]}{format(random.randrange(9999), "04d")}{file_exts}")
-        output_filenames.append(f"{file_prefixes[i]}_output{file_exts}")
+        # output_filenames.append(f"{file_prefixes[i]}_output{file_exts}")
+        output_filenames.append(f"{file_prefixes[i]}.{file_exts}")
             
         temp_file_paths.append(UPLOAD_DIR / temp_filenames[i])
         output_file_paths.append(OUTPUT_DIR / output_filenames[i])
@@ -380,14 +386,13 @@ async def upload_multiple_files(options_payload: str = Form(...), files: list[Up
                 detail = f"Failed to save file '{files[i].filename}': {str(e)}"
             )
         
-        # logfile_paths = f"{UPLOAD_DIR}/{file_prefixes[i]}_logfile.txt"
-        logfile_paths = f"{OUTPUT_DIR}/{file_prefixes[i]}_logfile.txt"
+        logfile_paths.append(f"{OUTPUT_DIR}/{file_prefixes[i]}_logfile.txt")
     
         
     # Calls the top color processing function for the following parameters:
     # target filename: the original filename received, file_path: current file (source) file location/name,
     # JSON options object (dictionary), path to create a logfile/name
-    for temp_file in enumerate(temp_file_paths):
+    for i, temp_file in enumerate(temp_file_paths):
         file_color_processor(output_file_paths[i], temp_file, options_dict, logfile_paths[i], \
             white_filename="", black_filename="", color_name_dict=COLOR_NAME_DICT)
     
@@ -397,32 +402,24 @@ async def upload_multiple_files(options_payload: str = Form(...), files: list[Up
         except:
             raise FileNotFoundError(f"{temp_file_paths[i]} was not found when deleting temp file.")
         
-    # Consolidate all logfiles into one if > 1 have been processed
-       
-    # assumes all are now consolidated
-    logfile_path = OUTPUT_DIR / "logfile.txt"    
-    output_file_paths.append(logfile_path)
-    
-    zip_out = zipfiles(output_file_paths, "colorswap.zip")
-    
+    # Consolidate all log files into one
+    if len(logfile_paths) > 1:
+        logs_all_path = append_log_files(logfile_paths, OUTPUT_DIR)
+        # Append consolidated log file to output files path list for zipping
+        output_file_paths.append(logs_all_path)
+    else:
+        # If only 1 file was processed, append the single log file's path
+        # (the list will contain only one path)
+        output_file_paths += logfile_paths   
+
+    # zip files
+    zip_out = zipfiles(output_file_paths, f"{ZIPFILE_NAME}")    
+
+    # Delete all temp & output files in the output directory
+    cleanup_files(OUTPUT_DIR)
+        
     return Response(
         zip_out, 
         media_type="application/x-zip-compressed",
-        headers={ "Content-Disposition": 'attachment;filename=colorswap.zip' }
+        headers={ "Content-Disposition": f"attachment; filename={ZIPFILE_NAME}" }
     )
-    
-    # return {
-    #     "success": True,
-    #     "original_filename": file.filename,
-    #     "stored_filename": temp_filename,
-    #     "content_type": file.content_type,
-    #     "size": file.size,
-    #     "upload_time": datetime.utcnow().isoformat(),
-    #     "location": str(file_path)
-    # }
-    
-    # return FileResponse(
-    #     path=output_filename,
-    #     filename=os.path.basename(output_filename),
-    #     media_type="text/plain"
-    # )
