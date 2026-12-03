@@ -296,7 +296,11 @@ async def receive_file_options(options_payload: PayloadWrapperListType):
 # 1. Stringified JSON structure 'options' containing user options for color functions
 # 2. 1+ files containing text w/ color codes to be affected by the functions
 @app.post("/upload/files")
-async def upload_multiple_files(options_payload: str = Form(...), files: list[UploadFile] = File(...)):
+async def upload_multiple_files(
+    apikey: Annotated[str, Query(min_length=8, max_length=8, to_lower=True)],
+    options_payload: str = Form(...), 
+    files: list[UploadFile] = File(...)
+    ):
     """
     Uploads color task options (JSON object) and multiple files.
     The uploaded files are validated as the correct type and that their content is accessible.
@@ -310,7 +314,16 @@ async def upload_multiple_files(options_payload: str = Form(...), files: list[Up
     just that it is no longer immediately done (i.e., as done in the function parameter call).
     """
     MAX_FILES = 5
-    
+
+    # Validate API key; return a failure response if 'false' (inactive or does not exist)
+    try:
+        validate_api_key(apikey, return_str=True)
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"API key {apikey} inactive or incorrect."
+        )
+            
     # Check received file length. If not allowed, return HTTP exception
     if len(files) > MAX_FILES:
         raise HTTPException(
@@ -370,7 +383,7 @@ async def upload_multiple_files(options_payload: str = Form(...), files: list[Up
         # Create unique temporary filenames for processing work + target output filenames
         temp_filenames.append(f"{file_prefixes[i]}{format(random.randrange(9999), "04d")}{file_exts}")
         # output_filenames.append(f"{file_prefixes[i]}_output{file_exts}")
-        output_filenames.append(f"{file_prefixes[i]}.{file_exts}")
+        output_filenames.append(f"{file_prefixes[i]}{file_exts}")
             
         temp_file_paths.append(UPLOAD_DIR / temp_filenames[i])
         output_file_paths.append(OUTPUT_DIR / output_filenames[i])
@@ -378,8 +391,7 @@ async def upload_multiple_files(options_payload: str = Form(...), files: list[Up
         # Save file to the local path for storage. Return HTTP error if this fails.
         try:
             with open(temp_file_paths[i], "wb") as buffer:
-                shutil.copyfileobj(file.file, buffer)
-                
+                shutil.copyfileobj(file.file, buffer)   
         except Exception as e:
             raise HTTPException(
                 status_code = status.HTTP_400_BAD_REQUEST,

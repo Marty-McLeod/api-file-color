@@ -4,7 +4,7 @@ only in development (APP_ENV .env variable value)
 '''
 from fastapi import (
     FastAPI, APIRouter, File, UploadFile, 
-    HTTPException, Request, Form, 
+    status, HTTPException, Request, Form, 
     status, Depends, Path, Query,
     Response
 )
@@ -12,6 +12,7 @@ from fastapi import (
 from models import EmailMessage, PayloadWrapperListType
 from fastapi.encoders import jsonable_encoder
 from pydantic import ValidationError
+from typing import Annotated
 
 import os, shutil
 from datetime import datetime
@@ -32,6 +33,7 @@ from utils.format_options import format_options
 from utils.file_functions import (
     append_log_files, cleanup_files, zipfiles
 )
+from utils.validate_api_key import validate_api_key
 
 import logging
 
@@ -96,10 +98,14 @@ def send_email():
 # 1. Stringified JSON structure 'options' containing user options for color functions
 # 2. A file containing text w/ color codes to be affected by the functions
 @router.post("/upload/file")
-async def upload_single_file(options_payload: str = Form(...), file: UploadFile = File(...)):
+async def upload_single_file(
+    apikey: Annotated[str, Query(min_length=8, max_length=8, to_lower=True)],
+    options_payload: str = Form(...), file: UploadFile = File(...)
+    ):
     """
-    Uploads color task options (JSON object) and a single file.
-    The uploaded file is validated as the correct type and that its content is accessible.
+    Uploads color task options (JSON object) and a single file, along with an API key.
+    The API key and is validated as both correct and active. The uploaded file is 
+    validated as the correct type and that its content is accessible.
     
     NOTE!: JSON cannot be sent alongside a file/files in the body as the FastAPI uses the
     standard HTTP form structure. There are work-arounds, including here where the JSON
@@ -109,7 +115,15 @@ async def upload_single_file(options_payload: str = Form(...), file: UploadFile 
     The Pydantic model 'Options' is still used to validate data,
     just that it is no longer immediately done.
     """
-    
+    # Validate API key; return a failure response if 'false' (inactive or does not exist)
+    try:
+        validate_api_key(apikey, return_str=True)
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"API key {apikey} inactive or incorrect."
+        )
+                                  
     # As the JSON options data is sent as a string, validate it (parsed) as JSON for the
     # Pydantic model, Options
     try:
@@ -136,7 +150,7 @@ async def upload_single_file(options_payload: str = Form(...), file: UploadFile 
         # # supplies error messages which are returned to the client/user.
         if not validation["valid"]:
             raise HTTPException(
-                status_code=400,
+                status_code=status.HTTP_400_BAD_REQUEST,
                 detail={
                         "message": f"File validation failed for '{file.filename}'", 
                         "errors": validation["errors"]
@@ -151,7 +165,7 @@ async def upload_single_file(options_payload: str = Form(...), file: UploadFile 
     # unique_filename = f"{uuid.uuid4()}{file_ext}"
     temp_filename = f"{file_prefix}{format(random.randrange(9999), "04d")}{file_ext}"
     # output_filename = f"{file_prefix}_output{file_ext}"
-    output_filename = f"{file_prefix}.{file_ext}"
+    output_filename = f"{file_prefix}{file_ext}"
         
     file_path = UPLOAD_DIR / temp_filename
     output_filepath = OUTPUT_DIR / output_filename
@@ -159,10 +173,9 @@ async def upload_single_file(options_payload: str = Form(...), file: UploadFile 
     try:
         with open(file_path, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
-            
     except Exception as e:
         raise HTTPException(
-            status_code = 400,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail = f"Failed to save file: {str(e)}"
         )
         

@@ -143,6 +143,7 @@ def cleanup_files(dir_path, files: list = None, ext_types: list = None):
     for item in os.listdir(dir_path):
         # for each item in dir, get filepath
         path = os.path.join(dir_path, item)
+        
         # Delete if a file (not a dir)
         if os.path.isfile(path):
             os.remove(path)
