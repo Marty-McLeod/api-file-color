@@ -1,5 +1,5 @@
-from database import SessionLocal
-from db_models import Users
+from ..database import SessionLocal
+from ..db_models import Users
 
 
 # Validates an API key received as a URL path ("Query") param

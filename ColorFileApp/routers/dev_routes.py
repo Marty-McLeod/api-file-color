@@ -9,7 +9,7 @@ from fastapi import (
     Response
 )
 
-from models import EmailMessage, PayloadWrapperListType
+from ..models import EmailMessage, PayloadWrapperListType
 from fastapi.encoders import jsonable_encoder
 from pydantic import ValidationError
 from typing import Annotated
@@ -22,18 +22,18 @@ import random, json
 import resend
 from resend.exceptions import ResendError
 
-from auth.api_key import EMAIL_FROM_FIELD
-from main import (
+from ..auth.api_key import EMAIL_FROM_FIELD
+from ..main import (
     doc_validator, UPLOAD_DIR, OUTPUT_DIR, COLOR_NAME_DICT,
     ZIPFILE_NAME
 )
 
-from file_processing import file_color_processor
-from utils.format_options import format_options
-from utils.file_functions import (
+from ..file_processing import file_color_processor
+from ..utils.format_options import format_options
+from ..utils.file_functions import (
     append_log_files, cleanup_files, zipfiles
 )
-from utils.validate_api_key import validate_api_key
+from ..utils.validate_api_key import validate_api_key
 
 import logging
 

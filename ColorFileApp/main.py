@@ -15,39 +15,41 @@ from typing import Annotated
 import shutil
 
 from dotenv import load_dotenv
-from config import get_settings
+from .config import get_settings
 
 import resend
 from resend.exceptions import ResendError
 import pathlib as plb
 import random, json, os, logging
 
-from validators import DocumentValidator
-from models import  PayloadWrapperListType, EmailMessage, EmailAddress
+from .validators import DocumentValidator
+from .models import  PayloadWrapperListType, EmailMessage, EmailAddress
 
-from file_processing import file_color_processor
-from utils.file_functions import (
+from .file_processing import file_color_processor
+from .utils.file_functions import (
     load_dict_from_json, zipfiles,
     cleanup_files, append_log_files
 )
 
-from utils.validate_email import validate_email_address
-from utils.validate_api_key import validate_api_key
-from utils.format_options import format_options
+from .utils.validate_email import validate_email_address
+from .utils.validate_api_key import validate_api_key
+from .utils.format_options import format_options
+from .utils.string_data import TEST_MESSAGE
 
-import db_models
-from db_models import Users, UserRequest
-from database import engine, SessionLocal
+from . import db_models
+from .db_models import Users, UserRequest
+from .database import engine, SessionLocal, Base
 from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session
-from auth.api_key import (
+from .auth.api_key import (
     generate_api_key, EMAIL_BODY_HTML, 
     ACTIVATION_URL_HTTP, EMAIL_FROM_FIELD,
     TEST_ACTIVATION_URL_HTTP, EMAIL_SUBJECT
 )
 
+
 # Create DB using record object models specified
-db_models.Base.metadata.create_all(bind=engine)
+Base.metadata.create_all(bind=engine)
 
 def get_db():
     db = SessionLocal()
@@ -114,15 +116,17 @@ app = FastAPI(
     openapi_url="/openapi.json" if settings.dev_mode else None
 )
 
+
 # Dev-only routes, used for testing
 if settings.dev_mode:
     # ==== Middleware for logging or deubgging purposes ====
     # Enable the FastAPI logger for debugging
     logging.basicConfig(level=logging.DEBUG)
     logger = logging.getLogger(__name__)    
-
+    print(">>> DEV MODE <<<")
+    
 if settings.dev_mode:    
-    from routers.dev_routes import router as dev_router
+    from .routers.dev_routes import router as dev_router
     app.include_router(dev_router)
 
         # async def log_requests(self, request: Request, call_next):
@@ -149,6 +153,7 @@ if settings.dev_mode:
 
 # - Configurations for using the Resend service to send emails
 # resend.api_key = os.getenv("RESEND_API_KEY")
+print(">> Settings:", settings)
 resend.api_key = settings.resend_api_key
 
 
@@ -166,12 +171,19 @@ app.add_middleware(
 
 # ========================
 # ==== GET endpoints ====
-
+# Status 'health check' endpoint 
+@app.get("/healthy")
+def health_check():
+    return {
+        "status": "Healthy"
+    }
+    
+    
 # Returns a "hello world" type message to verify the endpoint can
 # be reached & API is functional
 @app.get("/message")
 def read_test():
-    return { "message": "Hello from FastAPI & ColorSwap!" }
+    return { "message": TEST_MESSAGE }
 
 
 @app.get("/activate")
@@ -200,7 +212,9 @@ async def activate_api_key(db: db_dependency,
 # API key test path: append URL with ?apikey=<key> to verify valid key
 # and/or is in DB
 @app.get("/check-apikey")
-async def test_api_key(apikey: Annotated[str, Query(min_length=8, max_length=8, to_lower=True)]):
+async def check_api_key(
+    apikey: Annotated[str, Query(min_length=8, max_length=8, to_lower=True)]
+    ):
     key_status = validate_api_key(apikey, return_str=True)
                                   
     return{

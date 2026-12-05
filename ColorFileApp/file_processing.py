@@ -12,8 +12,8 @@ if present.
 
 import re
 import os
-from color_functions import *
-from utils.file_functions import load_dict_from_json, write_log_file
+from . import color_functions
+from .utils.file_functions import load_dict_from_json, write_log_file
 
 
 # ================ REGEX EXPRESSIONS FOR TERM MATCHING ==========
