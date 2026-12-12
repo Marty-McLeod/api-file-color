@@ -9,7 +9,6 @@ class Users(Base):
     
     id = Column(Integer, primary_key=True, index=True)
     api_key = Column(String(20))
-    # email = Column(String(40))
     email = Column(String(40), unique=True)
     auth_level = Column(String, default="user")
     active = Column(Boolean, default=False)

@@ -3,8 +3,8 @@
 
 # Test text file names are defined here (these should be located in the
 # same /test folder)
-TESTFILE_1 = "testfile_a.txt" # Contains real test / CSS code
-TESTFILE_2 = "testfile_b.txt" # Contains 'hello world' message/etc.
+TESTFILE_1 = "test_css.txt" # Contains real test / CSS code
+TESTFILE_2 = "hello_world.txt" # Contains 'hello world' message/etc.
 # TESTFILE_3 = (TBD)
 # TESTFILE_4 = (TBD)
 # TESTFILE_5 = (TBD)

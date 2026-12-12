@@ -20,7 +20,7 @@ from ..main import(
 from ..db_models import Users
 from ..data.string_data import TEST_MESSAGE
 # ==== TEST CONSTANTS ====
-from .test_data import (
+from .data_for_test import (
     OPTIONS_DICT_DUPLICATE_TRUE, OPTIONS_DICT_SINGLE,
     OPTIONS_DICT_TWO, TESTFILE_1, TESTFILE_2
     
@@ -314,4 +314,7 @@ def test_upload_multiple_files_single(test_user, capsys):
         
     # Assert a valid request, response type is with zip files
     assert response.status_code == status.HTTP_200_OK
-    assert response
+    # NOTE! Attempting to check the contents of the response causes a decoding error,
+    # so these are commented out at the moment
+    # assert response.json()["media_type"] in response.json()
+    # assert response.jsion()["media_type"] == "application/x-zip-compressed"

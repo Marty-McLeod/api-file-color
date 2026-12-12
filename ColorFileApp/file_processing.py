@@ -50,7 +50,6 @@ def file_color_processor(target_filename, source_filename, options, logfile_name
 
     # If 'logfile_name_path' is supplied, check for an existing log file. If true, delete it as 
     # a new one will be created & appended to.
-    print("**logfile_name_path:", logfile_name_path)
     # print("==File found?:", os.path.isfile(logfile_name_path))
           
     
