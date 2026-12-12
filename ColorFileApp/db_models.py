@@ -1,19 +1,29 @@
-from database import Base
+from .database import Base
 from sqlalchemy import Column, Integer, String, Boolean
 from pydantic import BaseModel, Field
-from auth.api_key import API_KEY_MIN_LEN, API_KEY_MAX_LEN
+from .auth.api_key import API_KEY_MIN_LEN, API_KEY_MAX_LEN
 
 # Database Users table constraints
 class Users(Base):
     __tablename__ = "users"
     
     id = Column(Integer, primary_key=True, index=True)
-    api_key = Column(String(20), unique=True)
+    api_key = Column(String(20))
     email = Column(String(40), unique=True)
     auth_level = Column(String, default="user")
     active = Column(Boolean, default=False)
 
+    # Override method to print User record object values
+    def __repr__(self) -> str:
+        return f'''<User(
+            id={self.id}, 
+            api_key={self.api_key}, 
+            email={self.email},
+            auth_level={self.auth_level},
+            active={self.active}
+            )>'''
 
+    
 # Pydantic user parameter validation class
 class UserRequest(BaseModel):
     api_key: str | None = Field(min_length=API_KEY_MIN_LEN, max_length=API_KEY_MAX_LEN)

@@ -12,8 +12,8 @@ if present.
 
 import re
 import os
-from color_functions import *
-from utils.file_functions import load_dict_from_json, write_log_file
+from .color_functions import *
+from .utils.file_functions import load_dict_from_json, write_log_file
 
 
 # ================ REGEX EXPRESSIONS FOR TERM MATCHING ==========
@@ -39,8 +39,9 @@ def file_color_processor(target_filename, source_filename, options, logfile_name
     # linecount = report["lines"] # Alias variable
     reports = {}
     
-    # As the name color function is a special case, additional parameters are used when calling. To preserve passing
-    # a function to process_lines_with_regex(), bind the required arguments prior to passing the function.
+    # As the name color function is a special case, additional parameters are used when calling. 
+    # To preserve passing a function to process_lines_with_regex(), bind the required arguments 
+    # prior to passing the function.
     named_color_to_hex = lambda color_name: named_color_to_value(color_name, color_name_dict=color_name_dict, \
                                                                  code_format="hex")
     named_color_to_rgb = lambda color_name: named_color_to_value(color_name, color_name_dict=color_name_dict, \
@@ -49,12 +50,15 @@ def file_color_processor(target_filename, source_filename, options, logfile_name
 
     # If 'logfile_name_path' is supplied, check for an existing log file. If true, delete it as 
     # a new one will be created & appended to.
+    # print("==File found?:", os.path.isfile(logfile_name_path))
+          
+    
     if logfile_name_path:
         if os.path.isfile(logfile_name_path):
             os.remove(logfile_name_path)
             print(f"Previous file {logfile_name_path} found and deleted. Starting new log file.")
         else:
-            print(f"Previous {logfile_name_path} not found; no action taken.")
+            print(f"Previous {logfile_name_path} not found; no delete required.")
         
     # Check for a whitelist or blacklist file. If found, validate JSON format. Loads the 
     # Default is no lists, so set them to None initially
@@ -95,68 +99,68 @@ def file_color_processor(target_filename, source_filename, options, logfile_name
     
     # -----------------------------------
     # Hex to RGB conversion
-    if options["hex_rgb"] == True:
+    if "hex_rgb" in options and options["hex_rgb"] == True:
         report = process_lines_with_regex(hex_to_rgb, REGEX_HEX, target_filename, source_filename, whitelist, blacklist)
         reports |= { "hex_rgb": report }
             
-    if options["hex_hsl"] == True:
+    if "hex_hsl" in options and options["hex_hsl"] == True:
         report = process_lines_with_regex(hex_to_hsl, REGEX_HEX, target_filename, source_filename, whitelist, blacklist)
         reports |= { "hex_hsl": report }        
 
     
     # -----------------------------------    
-    if options["rgb_hsl"] == True:
+    if "rgb_hsl" in options and options["rgb_hsl"] == True:
         report = process_lines_with_regex(rgb_to_hsl, REGEX_RGB, target_filename, source_filename, whitelist, blacklist)
         reports |= { "rgb_hsl": report }        
             
-    if options["rgb_hex"] == True:
+    if "rgb_hex" in options and options["rgb_hex"] == True:
         report = process_lines_with_regex(rgb_to_hex, REGEX_RGB, target_filename, source_filename, whitelist, blacklist)
         reports |= { "rgb_hex": report }            
 
     
     # -----------------------------------    
-    if options["hsl_hex"] == True:
+    if "hsl_hex" in options and options["hsl_hex"] == True:
         report = process_lines_with_regex(hsl_to_hex, REGEX_HSL, target_filename, source_filename, whitelist, blacklist)
         reports |= { "hsl_hex": report }            
 
-    if options["hsl_rgb"] == True:
+    if "hsl_rgb" in options and options["hsl_rgb"] == True:
         report = process_lines_with_regex(hsl_to_rgb, REGEX_HSL, target_filename, source_filename, whitelist, blacklist)
         reports |= { "hsl_rgb": report }                  
 
-    if options["hsl_hsv"] == True:
+    if "hsl_hsv" in options and options["hsl_hsv"] == True:
         report = process_lines_with_regex(hsl_to_hsv, REGEX_HSL, target_filename, source_filename, whitelist, blacklist)
         reports |= { "hsl_hsv": report }                  
 
     
     # -----------------------------------    
-    if options["hsv_hsl"] == True:
+    if "hsv_hsl" in options and options["hsv_hsl"] == True:
         report = process_lines_with_regex(hsv_to_hsl, REGEX_HSV, target_filename, source_filename, whitelist, blacklist)
         reports |= { "hsv_hsl": report }          
         
-    if options["hsv_hex"] == True:
+    if "hsv_hex" in options and options["hsv_hex"] == True:
         report = process_lines_with_regex(hsv_to_hex, REGEX_HSV, target_filename, source_filename, whitelist, blacklist)
         reports |= { "hsv_hex": report }          
 
-    if options["hsv_rgb"] == True:
+    if "hsv_rgb" in options and options["hsv_rgb"] == True:
         report = process_lines_with_regex(hsv_to_rgb, REGEX_HSV, target_filename, source_filename, whitelist, blacklist)
         reports |= { "hsv_rgb": report }   
         
 
     # -----------------------------------
     # Convert a CSS color name to a value code - requires the color reference dict to be passed
-    if options["name_hex"] == True:
+    if "name_hex" in options and options["name_hex"] == True:
         report = process_lines_with_regex(named_color_to_hex, REGEX_NAME, target_filename, \
                                           source_filename, whitelist, blacklist)
         reports |= { "name_hex": report }        
         
-    if options["name_rgb"] == True:
+    if "name_rgb" in options and options["name_rgb"] == True:
         report = process_lines_with_regex(named_color_to_rgb, REGEX_NAME, target_filename, \
                                           source_filename, whitelist, blacklist)
         reports |= { "name_rgb": report }          
 
     
     # -----------------------------------
-    if options["colorswap_hex"]["active"] == True:
+    if "colorswap_hex" in options and options["colorswap_hex"]["active"] == True:
         # Bind 2nd argument to the color function to work with passing the function to the line process function
         color_swap_hex_order = lambda color_val: color_swap_hex(color_val, order=options["colorswap_hex"]["order"])
         
@@ -164,7 +168,7 @@ def file_color_processor(target_filename, source_filename, options, logfile_name
                                           source_filename, whitelist, blacklist)
         reports |= { "colorswap_hex": report }              
 
-    if options["colorswap_rgb"]["active"] == True:
+    if "colorswap_rgb" in options and options["colorswap_rgb"]["active"] == True:
         # Bind 2nd argument to the color function to work with passing the function to the line process function
         color_swap_rgb_order = lambda color_val: color_swap_rgb(color_val, order=options["colorswap_rgb"]["order"])
         
@@ -174,7 +178,7 @@ def file_color_processor(target_filename, source_filename, options, logfile_name
 
 
     # -----------------------------------    
-    if options["lightdark_hex"]["active"] == True:
+    if "lightdark_hex" in options and options["lightdark_hex"]["active"] == True:
         # Function: adjust_lightness_rgb(color_val, percent=10, mode="lighten", to_string=True)
         
         # Bind arguments to 2 & 3 to the color function to work with passing the function. Arg. 4 is default value.
@@ -186,7 +190,7 @@ def file_color_processor(target_filename, source_filename, options, logfile_name
                                           source_filename, whitelist, blacklist)
         reports |= { f"lightdark_hex ({options["lightdark_hex"]["mode"]})": report }        
 
-    if options["lightdark_rgb"]["active"] == True:
+    if "lightdark_rgb" in options and options["lightdark_rgb"]["active"] == True:
         # Function: adjust_lightness_rgb(color_val, percent=10, mode="lighten", to_string=True)
         
         # Bind arguments to 2 & 3 to the color function to work with passing the function. Arg. 4 is default value.

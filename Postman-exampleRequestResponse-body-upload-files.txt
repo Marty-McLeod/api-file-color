@@ -1,0 +1,32 @@
+EXAMPLE REQUEST RESPONSE FOR /upload/files w/ 1 file & reduced JSON options payload
+Sent using Postman 12-Dec-2026
+(body contents)
+
+INFO:ColorFileApp.main:Request: POST http://127.0.0.1:8000/api/upload/files?apikey=ttlwsejh
+
+INFO:ColorFileApp.main:Body: 
+----------------------------050556826436677155240712
+Content-Disposition: form-data; name="options_payload"
+
+{ "options": [ 
+    { "hex_rgb": true }, 
+    { "lightdark_hex": false, "mode": "lighten", "percent": 10 }
+]}
+----------------------------050556826436677155240712
+Content-Disposition: form-data; name="files"; filename="basic_test.txt"
+Content-Type: text/plain
+
+Hello world.
+----------------------------050556826436677155240712--
+
+
+
+
+
+
+/upload/options (JSON in body)
+
+
+ASGI Logged Body: 
+
+{"options":[{"hex_rgb":true},{"lightdark_hex":false,"mode":"lighten","percent":10}]}
