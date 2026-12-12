@@ -30,7 +30,8 @@ from ..utils.file_functions import load_dict_from_json
 from ..config import get_settings
 
 
-SQLALCHEMY_DATABASE_URL = "sqlite:///./testdb.db"
+SQLALCHEMY_DATABASE_URL = "sqlite:///./ColorFileApp/test/testdb.db"
+
 
 engine = create_engine(
     SQLALCHEMY_DATABASE_URL,

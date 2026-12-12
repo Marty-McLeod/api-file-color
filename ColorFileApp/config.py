@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     # NOTE: This is overidden by any existing environment variables
     resend_api_key: str = Field(min_length=1, repr=False)
     app_env: Literal["development", "production"] = "production"
-    database_url: str = "sqlite:///./ColorFileApp/users.db"
+    database_url: str = f"sqlite:///./ColorFileApp/users.db"
     log_level: str = "WARNING"
     
     # Method to check if dev mode (returns True/False)

@@ -37,9 +37,8 @@ from .utils.format_options import format_options
 from .data.string_data import TEST_MESSAGE
 
 from . import db_models
-from .db_models import Users, UserRequest
+from .db_models import Users
 from .database import engine, SessionLocal, Base
-from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session
 from .auth.api_key import (
     generate_api_key, EMAIL_BODY_HTML, 
@@ -166,8 +165,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-
 
 # ========================
 # ==== GET endpoints ====
