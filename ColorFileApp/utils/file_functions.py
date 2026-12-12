@@ -5,26 +5,33 @@ import glob
 
 
 # Open the color names file and loads as a dictionary object for reference use
-def load_dict_from_json(filename, dict_name="") -> dict:
+# (Deserializes/parses JSON, returning a Python dict or other object types)
+def load_dict_from_json(filename, dict_name=""):
     '''
-    Given a filename, reads the file and returns the single/main data dictionary contained within, if a 
-    name is supplied. Else, all available are returned.
+    Given a filename, reads the file containing JSON structured data and returns 
+    the single/main data data structure contained within parsed as a Python dictionary or
+    similar equivalent. (i.e., an array of JSON objects to a list of Python dicts).
+    
+    Returns a single data structure is a key name is supplied. Else, all objects or
+    other data structures in the file are returned
     
     Returns an error object of JSON is not valid or file not found.
     '''
     
     try:
         with open(filename, "r", encoding="utf-8") as file:
-            data = json.load(file)
+            data_py = json.load(file)
     except FileNotFoundError:
         return { "error": f"File '{filename}' not found." }
     except json.JSONDecodeError as e:
         return { "error": f"Invalid JSON format in '{filename}': {e}" }
 
+    # Return dict or other data structure if key name is supplied; else, 
+    # returns all contents (converted )
     if dict_name:
-        return data[dict_name]
+        return data_py[dict_name]
     else:
-        return data
+        return data_py
 
 
 # Called for writing file processing data & errors to a log file

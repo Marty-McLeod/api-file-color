@@ -9,20 +9,21 @@ class Users(Base):
     
     id = Column(Integer, primary_key=True, index=True)
     api_key = Column(String(20))
-    email = Column(String(40))
-    # email = Column(String(40), unique=True)
+    # email = Column(String(40))
+    email = Column(String(40), unique=True)
     auth_level = Column(String, default="user")
     active = Column(Boolean, default=False)
 
-# class Users(Base):
-#     __tablename__ = "users"
-    
-#     id = Column(Integer, primary_key=True, index=True)
-#     api_key = Column(String(20), unique=True)
-#     email = Column(String(40), unique=True)
-#     # email = Column(String(40), unique=True)
-#     auth_level = Column(String, default="user")
-#     active = Column(Boolean, default=False)
+    # Override method to print User record object values
+    def __repr__(self) -> str:
+        return f'''<User(
+            id={self.id}, 
+            api_key={self.api_key}, 
+            email={self.email},
+            auth_level={self.auth_level},
+            active={self.active}
+            )>'''
+
     
 # Pydantic user parameter validation class
 class UserRequest(BaseModel):

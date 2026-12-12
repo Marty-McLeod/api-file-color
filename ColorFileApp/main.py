@@ -1,7 +1,7 @@
 from fastapi import (
     FastAPI, File, UploadFile, 
     HTTPException, Request, Form, 
-    status, Depends, Path, Query
+    status, Depends, Path, Query, Body
 )
 
 from fastapi.responses import JSONResponse, FileResponse, Response
@@ -31,10 +31,10 @@ from .utils.file_functions import (
     cleanup_files, append_log_files
 )
 
-from .utils.validate_email import validate_email_address
 from .utils.validate_api_key import validate_api_key
+from .utils.validate_email import validate_email_address
 from .utils.format_options import format_options
-from .utils.string_data import TEST_MESSAGE
+from .data.string_data import TEST_MESSAGE
 
 from . import db_models
 from .db_models import Users, UserRequest
@@ -153,7 +153,7 @@ if settings.dev_mode:
 
 # - Configurations for using the Resend service to send emails
 # resend.api_key = os.getenv("RESEND_API_KEY")
-print(">> Settings:", settings)
+# print(">> Settings:", settings)
 resend.api_key = settings.resend_api_key
 
 
@@ -171,12 +171,6 @@ app.add_middleware(
 
 # ========================
 # ==== GET endpoints ====
-# Status 'health check' endpoint 
-@app.get("/healthy")
-def health_check():
-    return {
-        "status": "Healthy"
-    }
     
     
 # Returns a "hello world" type message to verify the endpoint can
@@ -204,7 +198,7 @@ async def activate_api_key(db: db_dependency,
     db.add(user_model)
     db.commit()
     
-    return{
+    return {
         "message": f"User {user_model.email} API key {apikey} now active for use."
     }
 
@@ -213,9 +207,13 @@ async def activate_api_key(db: db_dependency,
 # and/or is in DB
 @app.get("/check-apikey")
 async def check_api_key(
+    db: db_dependency,
     apikey: Annotated[str, Query(min_length=8, max_length=8, to_lower=True)]
     ):
-    key_status = validate_api_key(apikey, return_str=True)
+    
+    # result = db.query(Users).filter(Users.api_key == apikey).first()
+    # # result = db.query(Users)
+    key_status = validate_api_key(db, apikey, return_str=True)
                                   
     return{
         "message": f"API key is {key_status}",
@@ -227,9 +225,8 @@ async def check_api_key(
 # ==== POST endpoints ====
 
 # Generate a user record + API key and send email w/ activation link
-# 
 @app.post("/get-apikey")
-def create_user_and_key(db: db_dependency, email_address: EmailAddress):
+async def create_user_and_key(db: db_dependency, email_address: EmailAddress):
     resend_status = ""
     
     # validate the email address string as being acceptable with
@@ -244,7 +241,7 @@ def create_user_and_key(db: db_dependency, email_address: EmailAddress):
     check = True
     while check:
         new_key = generate_api_key(8)
-        check = validate_api_key(new_key)
+        check = validate_api_key(db, new_key)
     
     # Create new user record in the DB from body parameters
     user_model = Users(
@@ -295,7 +292,10 @@ def create_user_and_key(db: db_dependency, email_address: EmailAddress):
 # Receives a POST request with color options in body
 @app.post("/upload/options")
 async def receive_file_options(options_payload: PayloadWrapperListType):
-
+    options_data = options_payload.model_dump()
+    
+    # print(">> options_data:", options_data)
+    
     # Example of accessing a single dict in the validated data ( is in a list):
     # data = options_payload.options[0].hex_rgb
     
@@ -311,8 +311,9 @@ async def receive_file_options(options_payload: PayloadWrapperListType):
 # 2. 1+ files containing text w/ color codes to be affected by the functions
 @app.post("/upload/files")
 async def upload_multiple_files(
+    db: db_dependency,
     apikey: Annotated[str, Query(min_length=8, max_length=8, to_lower=True)],
-    options_payload: str = Form(...), 
+    options_payload: str = Body(...), 
     files: list[UploadFile] = File(...)
     ):
     """
@@ -329,9 +330,10 @@ async def upload_multiple_files(
     """
     MAX_FILES = 5
 
+    
     # Validate API key; return a failure response if 'false' (inactive or does not exist)
     try:
-        validate_api_key(apikey, return_str=True)
+        validate_api_key(db, apikey, return_str=False)
     except Exception:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -354,13 +356,15 @@ async def upload_multiple_files(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=jsonable_encoder(e.errors())
         )
-        
+    
+    # Parse / serialize (stringify) the JSON payload as Python dict format(s)
     options_array = json_options_payload.model_dump()
+    # print("**options_array:", options_array)
     
-    
-    # logger.info("options_valid:", str(options_dict))
+
     # Format the options array (now an array of Python dicts after Pydantic validation)
-    # as a single dict with with nested dicts for the larger option options
+    # as a single dict of multiple key-value pairs. Larger color option objects
+    # are added within as nested dicts
     options_dict = format_options(options_array["options"])
     
     # Validate each file sent via the body of the request
@@ -443,9 +447,27 @@ async def upload_multiple_files(
 
     # Delete all temp & output files in the output directory
     cleanup_files(OUTPUT_DIR)
-        
+    
+    # Finally, respond with a response of type containing a .ZIP file containing the
+    # output files + consolidated log file
     return Response(
         zip_out, 
         media_type="application/x-zip-compressed",
         headers={ "Content-Disposition": f"attachment; filename={ZIPFILE_NAME}" }
     )
+    
+    
+# =============================================================
+# test function for print() output capturing & use
+@app.post("/example")
+async def example_output(test_str: str = Body(..., embed=True)):
+    
+    print(f"== String is '{test_str}'")
+
+    return {
+         "message": f"Endpoint received string '{test_str}'"   
+    }
+    
+    
+def example_output():
+    print("++++ EXAMPLE TEXT ++++")

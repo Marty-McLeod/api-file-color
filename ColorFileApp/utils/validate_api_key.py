@@ -1,14 +1,14 @@
-from ..database import SessionLocal
 from ..db_models import Users
+from sqlalchemy import func
 
 
 # Validates an API key received as a URL path ("Query") param
 # Default: returns Boolean True/False. Set to False to 
 # return a string status value instead
-def validate_api_key(apikey: str, return_str=False):
-    db = SessionLocal()
-    result = db.query(Users).filter(Users.api_key == apikey).first()
-    db.close()
+# Note: Users records *should* have api_key w/ lower case, but
+# the func.lower() method makes the filter case-insensitive
+def validate_api_key(db, apikey: str, return_str=False):
+    result = db.query(Users).filter(func.lower(Users.api_key) == apikey).first()
     
     # Returns false on user record not found or is not yet activated
     # Returns true if apikey is found AND active state

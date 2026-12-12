@@ -25,7 +25,7 @@ from resend.exceptions import ResendError
 from ..auth.api_key import EMAIL_FROM_FIELD
 from ..main import (
     doc_validator, UPLOAD_DIR, OUTPUT_DIR, COLOR_NAME_DICT,
-    ZIPFILE_NAME
+    ZIPFILE_NAME, db_dependency
 )
 
 from ..file_processing import file_color_processor
@@ -99,6 +99,7 @@ def send_email():
 # 2. A file containing text w/ color codes to be affected by the functions
 @router.post("/upload/file")
 async def upload_single_file(
+    db: db_dependency,
     apikey: Annotated[str, Query(min_length=8, max_length=8, to_lower=True)],
     options_payload: str = Form(...), file: UploadFile = File(...)
     ):
@@ -117,7 +118,7 @@ async def upload_single_file(
     """
     # Validate API key; return a failure response if 'false' (inactive or does not exist)
     try:
-        validate_api_key(apikey, return_str=True)
+        validate_api_key(db, apikey, return_str=True)
     except Exception:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
