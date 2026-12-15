@@ -178,17 +178,21 @@ def read_test():
 
 
 @app.get("/activate")
-async def activate_api_key(db: db_dependency, 
-                           apikey: Annotated[str, Query(min_length=8, max_length=8, to_lower=True)]):
+async def activate_api_key(
+    db: db_dependency, 
+    apikey: Annotated[str, Query(min_length=8, max_length=8, to_lower=True)]):
+    
     # Check for existing record with the API key record
     user_model = db.query(Users).filter(Users.api_key == apikey).first()
     
+    # If no User record exists, return an error
     if user_model is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
                             detail="User not found with this API key."
         )
-    if user_model.api_key == True:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
+    # If User record exist but is already active, return error
+    if user_model.active == True:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
                             detail="API key is already active.")
 
     user_model.active = True

@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from fastapi import (
     status, Path, Response
 )
-
+from string import Template
 import pytest
 
 
@@ -65,7 +65,7 @@ if settings.dev_mode:
     # Enable the FastAPI logger for debugging
     logging.basicConfig(level=logging.DEBUG)
     logger = logging.getLogger(__name__)    
-    print(">>> DEV MODE TestCLient()<<<")
+    print(">>DEV MODE TestCLient<<")
     
     # async def log_requests(self, request: Request, call_next):
     #     logger.info(f"Request: {request.method} {request.url}")
@@ -123,19 +123,15 @@ client = TestClient(app)
 # ==== TEST FIXTURES ====
 
 # Creats a test User record (inactive API key, by default) in the test DB
-@pytest.fixture(scope="function", params=[False])
-def test_user(request):
-    # user = Users(
-    #     email  = random_email(),
-    #     auth_level = "user",
-    #     api_key = randomword(8),
-    #     active = active
-    # )
+@pytest.fixture
+def test_user(active, auth_level):
+    auth_val = auth_level if auth_level else "user"
+    
     user = Users(
         email  = "jane_doe@yahoo.com",
-        auth_level = "user",
+        auth_level = auth_val,
         api_key = "a1b2c3d4",
-        active = request.param
+        active = active
     )
     
     db = TestingSessionLocal()
@@ -147,85 +143,205 @@ def test_user(request):
         connection.execute(text("DELETE FROM users;"))
         # connection.execute(text("ALTER SEQUENCE users_id_seq RESTART WITH 1"))
         connection.commit()
+        
+
+# General purpose fixture to test for API key endpoint functionality
+# Returns response body parameters & HTTP status code to be verified in 
+# calling test function
+@pytest.fixture
+def get_check_apikey():
+    def _check(a, b):
+        return a + b
+        # response = client.get(url, params=params)
+        # response_body = response.json()
+        
+        # return { 
+        #     "status_code": response.status_code,
+        #     "message": response_body["message"],
+        #     "api_key": response_body["api_key"]
+        # }
+    return _check
+
+# ============================================================
+# Helper functions
+# ============================================================
+
+# General purpose helper to test a given GET endpoint request
+# Uses passed URL path (string) and returns HTTP status code + response
+def get_endpoint(url, params={}):
+    response = client.get(url, params=params)
+    return response
 
 
-# ===================================================================
-# ==== GET endpoints ====
+def post_endpoint(url, params={}, json={}, data={}, files=[]):
+    response = client.get(url, params=params, json=json, 
+                          data=data, files=files)
+    type = response.headers["Content-Type"]
+    
+    return response.status_code
+
+
+
+# General purpose fixture to test a given POST endpoint request
+# Uses passed URL path (string) and returns HTTP status code + response
+# body (optional)
+# @pytest.fixture(scope="function")
+# def test_post(request):
+#     get_response = client.post()
+
+
+# ============================================================
+# ========================  GET endpoints ====================
 
 # Test the "hello world" endpoint
 def test_read_test():
-    response = client.get("/message")
+    # response = client.get("/message")
+    response = get_endpoint("/message")
+    
     assert response.status_code == status.HTTP_200_OK
     assert response.json() == { "message": TEST_MESSAGE }
 
 
 # Test API key activation (i.e., clicking link to the endpoint, with the
 # API key as a URL query parameter)
-@pytest.mark.parametrize("test_user", [True], indirect=True)
-def test_activate_api_key(test_user):
-    user_key = test_user.api_key
+#
+# Tests for the folowing cases:
+# - Inactive key to be activated
+# - Active key, attempt to activate
+# - Attempt to activate non-existent key in DB
+# - Attempt to pass / activate keys that are too short & too long
+@pytest.mark.parametrize(
+    "active, auth_level, status_code, apikey, message, url", 
+    [
+        (False, "", 200, "", "User ${user_email} API key ${user_key} now active for use.", "/activate"),
+        (True, "", 403,"", "API key is already active.", "/activate"),
+        (True, "", 403, "00000000", "User not found with this API key.", "/activate"),
+        (True, "", 422, "  ", 'string_too_short', "/activate"),
+        (True, "", 422, "112233445566", 'string_too_long', "/activate"),
+    ])
+def test_activate_api_key(test_user, status_code, apikey, message, url):
+   # If a dummy api key is supplied, use that instead of the default test value
+    user_key = test_user.api_key if not apikey else apikey
+    user_email = test_user.email
     
-    response = client.get("/activate", params={ "apikey": f"{user_key}"})
-    assert response.status_code == status.HTTP_200_OK
-    assert response.json() == {
-        "message": f"User {test_user.email} API key {user_key} now active for use."
-    }
+    response = get_endpoint(url=url, params={ "apikey": user_key })
 
-
-# Test api key check endpoint
-@pytest.mark.parametrize("test_user", [True], indirect=True)
-def test_check_api_key_active(test_user):
-    user_key = test_user.api_key
+    assert response.status_code == status_code
     
-    response = client.get("/check-apikey", params={"apikey": user_key })
-    assert response.status_code == status.HTTP_200_OK
-    assert response.json() == {
-        "message": f"API key is active",
-        "api_key": user_key
-    }
+    if response.status_code == 200:
+        assert response.json() == {
+            "message": Template(message).substitute(
+                user_email=user_email, user_key=user_key
+            )
+        }
+    elif response.status_code == 422:
+        assert response.json()["detail"][0]["type"] == message    
+    elif response.status_code == 403:
+        assert response.json()["detail"] == message
+    else:
+        assert False == "No matching status code defined for this"
 
 
-@pytest.mark.parametrize("test_user", [False], indirect=True)
-def test_check_api_key_inactive(test_user):
-    user_key = test_user.api_key
+# Test api key check endpoint for 5 cases:
+# - key is active
+# - key is not activated
+# - not found in DB
+# - API key string too short, too long
+@pytest.mark.parametrize(
+    "active, auth_level, status_code, apikey, message, url", 
+    [
+        (True, "", 200, "", "API key is active", "/check-apikey"),
+        (False, "", 200,"", "API key is not activated", "/check-apikey"),
+        (True, "", 200, "00000000", "API key is not found", "/check-apikey"),
+        (True, "", 422, "  ", 'string_too_short', "/check-apikey"),
+        (True, "", 422, "112233445566", 'string_too_long', "/check-apikey"),
+    ])
+def test_check_api_key(
+    test_user, status_code, apikey, message, url
+    ):
+    # If a dummy api key is supplied, use that instead of the default test value
+    user_key = test_user.api_key if not apikey else apikey
         
-    response = client.get("/check-apikey", params={"apikey": user_key })
-    assert response.status_code == status.HTTP_200_OK
-    assert response.json() == {
-        "message": f"API key is not activated",
-        "api_key": user_key
-    }
-    
-    
-def test_check_api_key_not_found(test_user):
-    user_key = "00000000"
-    
-    response = client.get("/check-apikey", params={"apikey": user_key })
-    assert response.status_code == status.HTTP_200_OK
-    assert response.json() == {
-        "message": f"API key is not found",
-        "api_key": user_key
-    }
+    response = get_endpoint(url, { "apikey": user_key })
+       
+    assert response.status_code == status_code
+    if response.status_code == status.HTTP_200_OK:
+        assert response.json() == {
+            "message": message,
+            "api_key": user_key
+        }
+    else:
+        detail = response.json()["detail"]
+        assert detail[0]["type"] == message
 
-# ===================================================================
-# ==== POST endpoints ====
 
-# Test creating a user record w/inactive api key in the test DB
-# User records are deleted after function runs (in the test fixture)
-def test_create_user_and_key(test_user, capsys):
-    email = test_user.email  
+# ============================================================
+# ======================== POST endpoints ====================
+
+# Test creating a user record with a new API key in the test DB
+# User records are deleted after function runs via the User test fixture
+#
+# "active, auth_level, status_code, apikey, message, url"
+# Tests the following cases:
+# - Default "user" level, inactive key, config with valid email address
+# - Auth level is "user" and invalid email address
+# - 
+@pytest.mark.parametrize(
+    "active, auth_level, status_code, email, message, url, resend_status",
+    [
+        (False, "", 200, "", "User ${email} created.", "/get-apikey", "Email sent!"),
+        (False, "", 422, "lkja;ldkf_lkdd23", "Email address '${email}' has bad characters or format.", "/get-apikey", "")
+    ])
+def test_create_user_and_key(
+    test_user, auth_level, status_code, email, message, url, resend_status, capsys
+    ):
+    # Use default test email address unless a custom one is passed
+    email = test_user.email if not email else email
+
+    # response = post_endpoint(url, json)
+    response = client.post(url, params={}, json={"email": email}, data={}, files=[])
     
-    response = client.post("/get-apikey", json={"email": email})
-    assert response.status_code == status.HTTP_200_OK
-
+    assert response.status_code == status_code
+    if response.status_code == 200:
+        assert response.json() == {   
+            "message": Template(message).substitute(email=email),
+            "email_status": resend_status
+        }
+    elif response.status_code == 422:
+        response.json() == {
+            "detail": Template(message).substitute(email=email)
+        }
+    elif response.status_code == 400:
+        # Bad request caused by email sending failure
+        assert response.json() == {
+            "detail": "ERROR TO BE DETERMINED"
+        }
+        
+        
+        
     # out, err = capsys.readouterr()
     # print("out:", out)
     # print("err:", err)
     
-    assert response.json() == {
-        "message": f"User {email} created.",
-        "email_status": "Email sent!"
-        }
+    # assert response.json() == {
+    #     "message": f"User {email} created.",
+    #     "email_status": "Email sent!"
+    #     }
+    
+# def test_create_user_and_key(test_user, capsys):
+#     email = test_user.email  
+    
+#     response = client.post("/get-apikey", json={"email": email})
+#     assert response.status_code == status.HTTP_200_OK
+
+#     # out, err = capsys.readouterr()
+#     # print("out:", out)
+#     # print("err:", err)
+    
+#     assert response.json() == {
+#         "message": f"User {email} created.",
+#         "email_status": "Email sent!"
+#         }
             
 
 # Test the options upload feature endpoint using the full color code options payload
