@@ -3,11 +3,10 @@ from sqlalchemy.pool import StaticPool
 from sqlalchemy.orm import sessionmaker
 from fastapi.testclient import TestClient
 from fastapi import (
-    status, Path, Response
+    status, Path
 )
 from string import Template
 import pytest
-
 
 import logging, json
 from pathlib import Path
@@ -21,11 +20,12 @@ from ..db_models import Users
 from ..data.string_data import TEST_MESSAGE
 # ==== TEST CONSTANTS ====
 from .data_for_test import (
-    OPTIONS_DICT_DUPLICATE_TRUE, OPTIONS_DICT_SINGLE,
-    OPTIONS_DICT_TWO, TESTFILE_1, TESTFILE_2
-    
+    OPTIONS_DICT_DUPLICATE_TRUE, OPTIONS_DICT_ONE,
+    OPTIONS_DICT_TWO, OPTIONS_DICT_DUPLICATE_TRUEFALSE, 
+    OPTIONS_DICT_FULL, OPTIONS_DICT_BAD, OPTIONS_DICT_EMPTY,
+    TESTFILE_1, TESTFILE_2
 )
-from ..utils.random import random_email, randomword
+
 from ..utils.file_functions import load_dict_from_json
 from ..config import get_settings
 
@@ -174,11 +174,9 @@ def get_endpoint(url, params={}):
 
 
 def post_endpoint(url, params={}, json={}, data={}, files=[]):
-    response = client.get(url, params=params, json=json, 
+    response = client.post(url, params=params, json=json, 
                           data=data, files=files)
-    type = response.headers["Content-Type"]
-    
-    return response.status_code
+    return response
 
 
 
@@ -299,35 +297,32 @@ def test_create_user_and_key(
     email = test_user.email if not email else email
 
     # response = post_endpoint(url, json)
-    response = client.post(url, params={}, json={"email": email}, data={}, files=[])
+    response = post_endpoint(url, json={"email": email} )
     
     assert response.status_code == status_code
+    # Check the response contents w/ good request
     if response.status_code == 200:
         assert response.json() == {   
             "message": Template(message).substitute(email=email),
             "email_status": resend_status
         }
+    # For bad request, view detail (error type)
     elif response.status_code == 422:
-        response.json() == {
-            "detail": Template(message).substitute(email=email)
-        }
+        assert response.json()["detail"] == Template(message).substitute(email=email)
+
+    # Handles an outgoing email error; asserts an error when the Resend status is
+    # anything other than successful (i.e., per custom string below)
     elif response.status_code == 400:
         # Bad request caused by email sending failure
-        assert response.json() == {
-            "detail": "ERROR TO BE DETERMINED"
-        }
-        
+        detail = response.json()["detail"]
+        assert detail[0]["type"] == "Email sent!"
         
         
     # out, err = capsys.readouterr()
     # print("out:", out)
     # print("err:", err)
-    
-    # assert response.json() == {
-    #     "message": f"User {email} created.",
-    #     "email_status": "Email sent!"
-    #     }
-    
+
+
 # def test_create_user_and_key(test_user, capsys):
 #     email = test_user.email  
     
@@ -346,25 +341,53 @@ def test_create_user_and_key(
 
 # Test the options upload feature endpoint using the full color code options payload
 # (all color code option objects included when sent in the request body)
-def test_receive_file_options_full_json():
-    # Load full options array of objects from .jsonm file, return only the
-    # "options": [{..}, {..}] array
-    path = Path(__file__).parent / "../data/options_array.json"
-    options_key = "options"
-    
-    # Parse JSON as Python array of objects to list of dicts
-    options_json_list = load_dict_from_json(path, options_key)
-    
-    # Create Python dict with parsed optios to be passed to the test endpoint
-    options_dicts = { f"{options_key}": options_json_list }
-    
+# params={}, json={"email": email}, data={}, files=[]
+@pytest.mark.parametrize(
+    "status_code, options_dict, message, url",
+    [
+        (200, OPTIONS_DICT_FULL, "", "/upload/options"),
+        (200, OPTIONS_DICT_ONE, "", "/upload/options"),
+        (200, OPTIONS_DICT_TWO, "", "/upload/options"),
+        (422, OPTIONS_DICT_DUPLICATE_TRUE, "(TBD)", "/upload/options"),
+        (422, OPTIONS_DICT_DUPLICATE_TRUEFALSE, "(TBD)", "/upload/options"),
+        (422, OPTIONS_DICT_BAD, "(TBD)", "/upload/options"),
+        (422, OPTIONS_DICT_EMPTY, "(TBD)", "/upload/options")
+    ]
+)
+def test_receive_file_options(status_code, options_dict, message, url):
     # Execute test client POST request w/ JSON data (Python format)
-    response = client.post("/upload/options", json=options_dicts)
+    response = post_endpoint(url=url, json=options_dict )
 
     # Test for a successful HTTP response and body response w/ the POSTed options data,
     # formatted in Python dict format
-    assert response.status_code == status.HTTP_200_OK
-    assert response.json() == { "received": { "options_payload": { **options_dicts } } }
+    assert response.status_code == status_code
+    if response.status_code == 200:
+        assert response.json() == { "received": { "options_payload": options_dict } }
+    elif response.status_code == 422:
+        assert message
+        # assert response.json()["detail"][0]["type"] == message
+    
+
+
+# def test_receive_file_options_full_json():
+#     # Load full options array of objects from .jsonm file, return only the
+#     # "options": [{..}, {..}] array
+#     path = Path(__file__).parent / "../data/options_array.json"
+#     options_key = "options"
+    
+#     # Parse JSON as Python array of objects to list of dicts
+#     # options_dict = { f"{options_key}": load_dict_from_json(path, options_key) }
+    
+#     # Create Python dict with parsed optios to be passed to the test endpoint
+#     # options_dicts = { f"{options_key}": options_json_list }
+    
+#     # Execute test client POST request w/ JSON data (Python format)
+#     response = client.post("/upload/options", json=OPTIONS_DICT_FULL )
+
+#     # Test for a successful HTTP response and body response w/ the POSTed options data,
+#     # formatted in Python dict format
+#     assert response.status_code == status.HTTP_200_OK
+#     assert response.json() == { "received": { "options_payload": OPTIONS_DICT_FULL } }
     
 
 # Identical test but with only a subset of color code option objects included
