@@ -6,11 +6,12 @@ from ..utils.file_functions import load_dict_from_json
 # Establishes path to JSON data file to be loaded
 root_path = Path(__file__).parent 
 json_path = root_path / "../data/options_array.json"
+file_path = root_path / "../test"
 
 # Test text file names are defined here (these should be located in the
 # same /test folder)
-TESTFILE_1 = "test_css.txt" # Contains real test / CSS code
-TESTFILE_2 = "hello_world.txt" # Contains 'hello world' message/etc.
+TESTFILE_1 = "hello_world.txt" # Contains 'hello world' message/etc.
+TESTFILE_2 = "test_css.txt" # Contains real test / CSS code
 # TESTFILE_3 = (TBD)
 # TESTFILE_4 = (TBD)
 # TESTFILE_5 = (TBD)

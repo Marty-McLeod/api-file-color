@@ -24,7 +24,7 @@ from .data_for_test import (
     OPTIONS_DICT_TWO, OPTIONS_DICT_DUPLICATE_TRUEFALSE, 
     OPTIONS_DICT_FULL, OPTIONS_DICT_BAD, OPTIONS_DICT_EMPTY_LIST,
     OPTIONS_DICT_EMPTY_DICT,
-    TESTFILE_1, TESTFILE_2
+    TESTFILE_1, TESTFILE_2, file_path
 )
 
 from ..utils.file_functions import load_dict_from_json
@@ -244,7 +244,7 @@ def test_check_api_key(
     # If a dummy api key is supplied, use that instead of the default test value
     user_key = test_user.api_key if not apikey else apikey
         
-    response = get_endpoint(url, { "apikey": user_key })
+    response = get_endpoint(url, params={ "apikey": user_key })
        
     assert response.status_code == status_code
     if response.status_code == status.HTTP_200_OK:
@@ -359,29 +359,37 @@ def test_receive_file_options(status_code, options_dict, message, url):
 
 # Tests uploading a single file + active API key + options JSON
 @pytest.mark.parametrize(
-    "active, api_key, status_code, options_dict, message, url",
+    "active, auth_level, api_key, status_code, options_dict, message, url, files",
     [
-        (True, "", 200, OPTIONS_DICT_FULL, "", "/upload/files"),
-        # (True, "", 200, OPTIONS_DICT_ONE, "", "/upload/files"),
-        # (True, "", 200, OPTIONS_DICT_TWO, "", "/upload/files"),
-        # (True, "", 422, OPTIONS_DICT_DUPLICATE_TRUE, "Value error, duplicate component keys not allowed", "/upload/files"),
-        # (True, "", 422, OPTIONS_DICT_DUPLICATE_TRUEFALSE, "Value error, duplicate component keys not allowed", "/upload/files"),
-        # (True, "", 422, OPTIONS_DICT_BAD, "Value error, unknown key names", "/upload/files"),
-        # (True, "", 422, OPTIONS_DICT_EMPTY_LIST, "List should have at least 1 item after validation", "/upload/files"),
-        # (True, "", 422, OPTIONS_DICT_EMPTY_DICT, "Field required", "/upload/files")
+        (True, "", "", 200, OPTIONS_DICT_FULL, "", "/upload/files", [TESTFILE_1]),
+        # (True, "", "", 200, OPTIONS_DICT_ONE, "", "/upload/files"),
+        # (True, "","", 200, OPTIONS_DICT_TWO, "", "/upload/files"),
+        # (True, "","", 422, OPTIONS_DICT_DUPLICATE_TRUE, "Value error, duplicate component keys not allowed", "/upload/files"),
+        # (True, "","", 422, OPTIONS_DICT_DUPLICATE_TRUEFALSE, "Value error, duplicate component keys not allowed", "/upload/files"),
+        # (True, "","", 422, OPTIONS_DICT_BAD, "Value error, unknown key names", "/upload/files"),
+        # (True, "","", 422, OPTIONS_DICT_EMPTY_LIST, "List should have at least 1 item after validation", "/upload/files"),
+        # (True, "","", 422, OPTIONS_DICT_EMPTY_DICT, "Field required", "/upload/files")
     ]
 )
 def test_upload_multiple_files(
-    test_user, active, api_key, status_code, options_dict, message, url
-    ):
-    # Create an active user/API key
-    user = test_user
-    path = Path(__file__).parent / TESTFILE_2
+    test_user, api_key, status_code, options_dict, message, url, files):
+    # Create an active user/API key. If a test key string is supplied, use that instead
+    # of the default test user's key
+    if not api_key:
+        user_key = test_user.api_key
+    else:
+        user_key = api_key
     
-    files = [("files", open(path, "rb"))]
+    file_list = []
+    # Iterate and build list of files for body (form multipart) file data
+    for file in files: 
+        file_list.append( ("files", open(file_path/file, "rb")) )
 
-    response = post_endpoint(url, params=user_key,
-                data=options_dict, files=files
+    # NOTE! When using form multipart in the body for passing data (data= params),
+    # MUST REMEMBER TO ALWAYS STRINGIFY DICTS FIRST; JSON={} test client param
+    # will accept python dicts; data={} will not!
+    response = post_endpoint(url, params={ "apikey": user_key },
+                data={ "options_payload": json.dumps(OPTIONS_DICT_ONE) }, files=file_list
             )
 
     # out, err = capsys.readouterr()
