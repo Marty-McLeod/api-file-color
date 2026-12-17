@@ -244,20 +244,35 @@ class PayloadWrapperListType(BaseModel):
             )
         return raw
     
-    # 2) AFTER parsing: reject identical member objects 
+    # 2) AFTER parsing: reject identical member objects keys and key-value pairs
+    # as two identical option dicts are invalid, although they will actually work
+    # when iterating in the file processing functions.
+    # We use mode "after" to access model data after parsing to Python dicts from
+    # JSON strings from the body data. Also note that a list of Python dicts is 
+    # hashable / iterable on its own, so that method was not used.
     @field_validator("options", mode="after")
     @classmethod
     def no_duplicate_keys(cls, items: list) -> list:
-        counts = Counter(items)
-        duplicates = [repr(item) for item, n in counts.items() if n > 1]
+        # A member's identity is the sorted tuple of its field names (its keys)
+        # sorted() returns just the key(s) in each model_dump, converted to a tuple
+        counts = Counter( tuple(sorted(item.model_dump()) ) for item in items)
+        duplicates = [list(keys) for keys, n in counts.items() if n > 1]
         if duplicates:
-            obj_members = []
-            for each in duplicates:
-                # RegEx use to capture all inside the '()' chars.
-                match = re.search(REGEX_INNER_OBJECT, each)
-                obj_members.append('{' + f'{match.group(1)}' + '}')
-            raise ValueError(f'duplicate key-value objects not allowed: {obj_members}')
-        return items
+            raise ValueError(f"duplicate component keys not allowed: {duplicates}")
+        return items    
+    
+    # OLD (counted duplicates only for both keys AND values in dicts)
+    # def no_duplicate_keys(cls, items: list) -> list:
+    #      counts = Counter(items)
+    #      duplicates = [repr(item) for item, n in counts.items() if n > 1]
+    #      if duplicates:
+    #          obj_members = []
+    #          for each in duplicates:
+    #              # RegEx use to capture all inside the '()' chars.
+    #              match = re.search(REGEX_INNER_OBJECT, each)
+    #              obj_members.append('{' + f'{match.group(1)}' + '}')
+    #          raise ValueError(f'duplicate key-value objects not allowed: {obj_members}')
+    #      return items
 
 
 # Parent wrapper "object type": replicates the original legacy incoming data structure

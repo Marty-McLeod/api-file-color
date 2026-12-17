@@ -22,7 +22,8 @@ from ..data.string_data import TEST_MESSAGE
 from .data_for_test import (
     OPTIONS_DICT_DUPLICATE_TRUE, OPTIONS_DICT_ONE,
     OPTIONS_DICT_TWO, OPTIONS_DICT_DUPLICATE_TRUEFALSE, 
-    OPTIONS_DICT_FULL, OPTIONS_DICT_BAD, OPTIONS_DICT_EMPTY,
+    OPTIONS_DICT_FULL, OPTIONS_DICT_BAD, OPTIONS_DICT_EMPTY_LIST,
+    OPTIONS_DICT_EMPTY_DICT,
     TESTFILE_1, TESTFILE_2
 )
 
@@ -341,17 +342,18 @@ def test_create_user_and_key(
 
 # Test the options upload feature endpoint using the full color code options payload
 # (all color code option objects included when sent in the request body)
-# params={}, json={"email": email}, data={}, files=[]
+# 
 @pytest.mark.parametrize(
     "status_code, options_dict, message, url",
     [
         (200, OPTIONS_DICT_FULL, "", "/upload/options"),
         (200, OPTIONS_DICT_ONE, "", "/upload/options"),
         (200, OPTIONS_DICT_TWO, "", "/upload/options"),
-        (422, OPTIONS_DICT_DUPLICATE_TRUE, "(TBD)", "/upload/options"),
-        (422, OPTIONS_DICT_DUPLICATE_TRUEFALSE, "(TBD)", "/upload/options"),
-        (422, OPTIONS_DICT_BAD, "(TBD)", "/upload/options"),
-        (422, OPTIONS_DICT_EMPTY, "(TBD)", "/upload/options")
+        (422, OPTIONS_DICT_DUPLICATE_TRUE, "Value error, duplicate component keys not allowed", "/upload/options"),
+        (422, OPTIONS_DICT_DUPLICATE_TRUEFALSE, "Value error, duplicate component keys not allowed", "/upload/options"),
+        (422, OPTIONS_DICT_BAD, "Value error, unknown key names", "/upload/options"),
+        (422, OPTIONS_DICT_EMPTY_LIST, "List should have at least 1 item after validation", "/upload/options"),
+        (422, OPTIONS_DICT_EMPTY_DICT, "Field required", "/upload/options")
     ]
 )
 def test_receive_file_options(status_code, options_dict, message, url):
@@ -364,9 +366,7 @@ def test_receive_file_options(status_code, options_dict, message, url):
     if response.status_code == 200:
         assert response.json() == { "received": { "options_payload": options_dict } }
     elif response.status_code == 422:
-        assert message
-        # assert response.json()["detail"][0]["type"] == message
-    
+        assert message in response.json()["detail"][0]["msg"]
 
 
 # def test_receive_file_options_full_json():

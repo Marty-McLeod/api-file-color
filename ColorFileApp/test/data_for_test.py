@@ -39,7 +39,8 @@ OPTIONS_DICT_DUPLICATE_TRUEFALSE  = {
 
 # 
 OPTIONS_DICT_FULL = { "options": load_dict_from_json(json_path, "options") }
-OPTIONS_DICT_EMPTY = {}
+OPTIONS_DICT_EMPTY_LIST = { "options": [] }
+OPTIONS_DICT_EMPTY_DICT = { "options": [{ }] }
 OPTIONS_DICT_BAD = { "options": [
     { "hex_hex": True }
 ]}
