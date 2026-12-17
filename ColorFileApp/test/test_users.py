@@ -146,23 +146,6 @@ def test_user(active, auth_level):
         connection.commit()
         
 
-# General purpose fixture to test for API key endpoint functionality
-# Returns response body parameters & HTTP status code to be verified in 
-# calling test function
-@pytest.fixture
-def get_check_apikey():
-    def _check(a, b):
-        return a + b
-        # response = client.get(url, params=params)
-        # response_body = response.json()
-        
-        # return { 
-        #     "status_code": response.status_code,
-        #     "message": response_body["message"],
-        #     "api_key": response_body["api_key"]
-        # }
-    return _check
-
 # ============================================================
 # Helper functions
 # ============================================================
@@ -367,60 +350,7 @@ def test_receive_file_options(status_code, options_dict, message, url):
         assert response.json() == { "received": { "options_payload": options_dict } }
     elif response.status_code == 422:
         assert message in response.json()["detail"][0]["msg"]
-
-
-# def test_receive_file_options_full_json():
-#     # Load full options array of objects from .jsonm file, return only the
-#     # "options": [{..}, {..}] array
-#     path = Path(__file__).parent / "../data/options_array.json"
-#     options_key = "options"
-    
-#     # Parse JSON as Python array of objects to list of dicts
-#     # options_dict = { f"{options_key}": load_dict_from_json(path, options_key) }
-    
-#     # Create Python dict with parsed optios to be passed to the test endpoint
-#     # options_dicts = { f"{options_key}": options_json_list }
-    
-#     # Execute test client POST request w/ JSON data (Python format)
-#     response = client.post("/upload/options", json=OPTIONS_DICT_FULL )
-
-#     # Test for a successful HTTP response and body response w/ the POSTed options data,
-#     # formatted in Python dict format
-#     assert response.status_code == status.HTTP_200_OK
-#     assert response.json() == { "received": { "options_payload": OPTIONS_DICT_FULL } }
-    
-
-# Identical test but with only a subset of color code option objects included
-def test_receive_file_options_reduced_json():
-    # Created a simplified options list of dicts using only a few option objects
-    # options_dicts = { "options": [ { "hex_rgb": True }, { "lightdark_hex": False, "mode": "lighten", "percent": 10 } ] }
-    
-    response = client.post("/upload/options", json=OPTIONS_DICT_TWO) 
-    
-    # Test for a successful HTTP response and body response w/ the POSTed options data,
-    # formatted in Python dict format
-    assert response.status_code == status.HTTP_200_OK
-    assert response.json() == { "received": { "options_payload": { **OPTIONS_DICT_TWO } } }
-    
-
-# Test to verify that the request fails if color code options are not unique in the options
-# JSON sent
-def test_receive_file_options_duplicated_object():
-    # Created a simplified JSON string using only a few option objects, but with one duplicated
-    # options_dicts = { "options": [ { "hex_rgb": True }, { "hex_rgb": True } ] }
-    
-    response = client.post("/upload/options", json=OPTIONS_DICT_DUPLICATE_TRUE)
-    
-    # Test for an UNSUCCESSFUL HTTP response and body response w/ the POSTed options data,
-    # formatted in Python dict format
-    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
-    
-    # Rather than check each specific option dict returned in the response, just check for the
-    # general error message type using part of the string
-    msg_str = response.json()["detail"][0]["msg"]
-    assert "Value error, duplicate key-value objects not allowed" in msg_str
-    
-
+        
 
 # == /upload/files endpoing testing
 
@@ -428,33 +358,73 @@ def test_receive_file_options_duplicated_object():
 # addition to testing w/ or without an active API key query param supplied
 
 # Tests uploading a single file + active API key + options JSON
-@pytest.mark.parametrize("test_user", [True], indirect=True)
-def test_upload_multiple_files_single(test_user, capsys):
+@pytest.mark.parametrize(
+    "active, api_key, status_code, options_dict, message, url",
+    [
+        (True, "", 200, OPTIONS_DICT_FULL, "", "/upload/files"),
+        # (True, "", 200, OPTIONS_DICT_ONE, "", "/upload/files"),
+        # (True, "", 200, OPTIONS_DICT_TWO, "", "/upload/files"),
+        # (True, "", 422, OPTIONS_DICT_DUPLICATE_TRUE, "Value error, duplicate component keys not allowed", "/upload/files"),
+        # (True, "", 422, OPTIONS_DICT_DUPLICATE_TRUEFALSE, "Value error, duplicate component keys not allowed", "/upload/files"),
+        # (True, "", 422, OPTIONS_DICT_BAD, "Value error, unknown key names", "/upload/files"),
+        # (True, "", 422, OPTIONS_DICT_EMPTY_LIST, "List should have at least 1 item after validation", "/upload/files"),
+        # (True, "", 422, OPTIONS_DICT_EMPTY_DICT, "Field required", "/upload/files")
+    ]
+)
+def test_upload_multiple_files(
+    test_user, active, api_key, status_code, options_dict, message, url
+    ):
     # Create an active user/API key
     user = test_user
     path = Path(__file__).parent / TESTFILE_2
     
     files = [("files", open(path, "rb"))]
 
-    
-    # options_dicts = { "options": [ { "hex_rgb": True }, { "lightdark_hex": False, "mode": "lighten", "percent": 10 } ] }  
-    
-    json_options_dicts = json.dumps(OPTIONS_DICT_TWO)
-    
-    response = client.post("/upload/files", 
-            params={ "apikey": user.api_key }, 
-            data={ "options_payload": json_options_dicts },
-            files=files
+    response = post_endpoint(url, params=user_key,
+                data=options_dict, files=files
             )
-
 
     # out, err = capsys.readouterr()
     # print("out:", out)
     # print("err:", err)
         
     # Assert a valid request, response type is with zip files
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status_code
+    
     # NOTE! Attempting to check the contents of the response causes a decoding error,
     # so these are commented out at the moment
     # assert response.json()["media_type"] in response.json()
     # assert response.jsion()["media_type"] == "application/x-zip-compressed"
+
+
+# OLD ----
+# @pytest.mark.parametrize("test_user", [True], indirect=True)
+# def test_upload_multiple_files_single(test_user, capsys):
+#     # Create an active user/API key
+#     user = test_user
+#     path = Path(__file__).parent / TESTFILE_2
+    
+#     files = [("files", open(path, "rb"))]
+
+    
+#     # options_dicts = { "options": [ { "hex_rgb": True }, { "lightdark_hex": False, "mode": "lighten", "percent": 10 } ] }  
+    
+#     json_options_dicts = json.dumps(OPTIONS_DICT_TWO)
+    
+#     response = client.post("/upload/files", 
+#             params={ "apikey": user.api_key }, 
+#             data={ "options_payload": json_options_dicts },
+#             files=files
+#             )
+
+
+#     # out, err = capsys.readouterr()
+#     # print("out:", out)
+#     # print("err:", err)
+        
+#     # Assert a valid request, response type is with zip files
+#     assert response.status_code == status.HTTP_200_OK
+#     # NOTE! Attempting to check the contents of the response causes a decoding error,
+#     # so these are commented out at the moment
+#     # assert response.json()["media_type"] in response.json()
+#     # assert response.jsion()["media_type"] == "application/x-zip-compressed"
