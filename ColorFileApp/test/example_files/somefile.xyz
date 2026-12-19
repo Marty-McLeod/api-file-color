@@ -1,0 +1,23 @@
+Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. 
+
+
+
+a .a-rgb-test {
+    color: rgb(36, 99,235);
+    color: RGB(36, 99, 235);
+}
+
+a .a-hsl-test {
+    color: hsl(221, 83, 53);
+    color: HSL(221, 83, 53);
+
+    color: hsl(221, 83, 53, 0);
+    color: hsl(221, 101, 53);
+}
+
+a .a-hsv-test {
+    color: hsv(361, 85%, 92%); /* Contains invalid value */
+    color: hsv(221, 85%, 92%, 0%); /* Contains invalid num. of values */
+    color: hsv(221, 85%, 92%);
+    color: HSV(221, 85%, 92%);
+}

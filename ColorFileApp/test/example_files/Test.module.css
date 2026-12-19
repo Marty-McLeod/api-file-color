@@ -1,0 +1,21 @@
+/* For sections of content with <section> */
+.test section {
+    background-color: green;
+    color: #ececec;
+    min-height: 75vh;
+} 
+
+.test section > h1 {
+  display: flex;
+  align-items: center;
+  font-size: 3rem;
+}
+
+
+@media (max-width: 768px) {
+    section {
+        background-color: rgb(0, 128, 0);
+        color: hsl(0, 0%, 93%);
+        min-height: 75vh;
+    } 
+}

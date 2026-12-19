@@ -15,7 +15,7 @@ from typing import Annotated
 import shutil
 
 from dotenv import load_dotenv
-from .config import get_settings
+from .config import get_settings, MAX_FILES
 
 import resend
 from resend.exceptions import ResendError
@@ -329,8 +329,6 @@ async def upload_multiple_files(
     The Pydantic model 'Options' is still used to validate data,
     just that it is no longer immediately done (i.e., as done in the function parameter call).
     """
-    MAX_FILES = 5
-
     
     # Validate API key; return a failure response if 'false' (inactive or does not exist)
     try:

@@ -7,6 +7,11 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from .utils.paths import APP_DIR
 
+ALLOWED_EXTENSIONS = { 
+    ".xml", ".json", ".txt", ".css", ".js", ".jsx", ".html",
+    ".module.css", ".c", ".cpp", ".py", ".rb", ".csv" 
+}
+MAX_FILES = 5
 
 # Defines a class containing preset configuration values, based
 # on the .env file value(s) also

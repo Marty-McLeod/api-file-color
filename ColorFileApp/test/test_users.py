@@ -22,13 +22,14 @@ from ..data.string_data import TEST_MESSAGE
 from .data_for_test import (
     OPTIONS_DICT_DUPLICATE_TRUE, OPTIONS_DICT_ONE,
     OPTIONS_DICT_TWO, OPTIONS_DICT_DUPLICATE_TRUEFALSE, 
-    OPTIONS_DICT_FULL, OPTIONS_DICT_BAD, OPTIONS_DICT_EMPTY_LIST,
-    OPTIONS_DICT_EMPTY_DICT,
-    TESTFILE_1, TESTFILE_2, file_path
+    OPTIONS_DICT_FULL, OPTIONS_DICT_BADKEY, OPTIONS_DICT_EMPTY_LIST,
+    OPTIONS_DICT_EMPTY_DICT, file_path, TESTFILE_1, TESTFILE_2,
+    TESTFILE_3, TESTFILE_4, TESTFILE_5, TESTFILE_BADEXT,
+    ZIPFILE_NAME
 )
 
 from ..utils.file_functions import load_dict_from_json
-from ..config import get_settings
+from ..config import get_settings, ALLOWED_EXTENSIONS, MAX_FILES
 
 
 SQLALCHEMY_DATABASE_URL = "sqlite:///./ColorFileApp/test/testdb.db"
@@ -334,7 +335,7 @@ def test_create_user_and_key(
         (200, OPTIONS_DICT_TWO, "", "/upload/options"),
         (422, OPTIONS_DICT_DUPLICATE_TRUE, "Value error, duplicate component keys not allowed", "/upload/options"),
         (422, OPTIONS_DICT_DUPLICATE_TRUEFALSE, "Value error, duplicate component keys not allowed", "/upload/options"),
-        (422, OPTIONS_DICT_BAD, "Value error, unknown key names", "/upload/options"),
+        (422, OPTIONS_DICT_BADKEY, "Value error, unknown key names", "/upload/options"),
         (422, OPTIONS_DICT_EMPTY_LIST, "List should have at least 1 item after validation", "/upload/options"),
         (422, OPTIONS_DICT_EMPTY_DICT, "Field required", "/upload/options")
     ]
@@ -362,13 +363,18 @@ def test_receive_file_options(status_code, options_dict, message, url):
     "active, auth_level, api_key, status_code, options_dict, message, url, files",
     [
         (True, "", "", 200, OPTIONS_DICT_FULL, "", "/upload/files", [TESTFILE_1]),
-        # (True, "", "", 200, OPTIONS_DICT_ONE, "", "/upload/files"),
-        # (True, "","", 200, OPTIONS_DICT_TWO, "", "/upload/files"),
-        # (True, "","", 422, OPTIONS_DICT_DUPLICATE_TRUE, "Value error, duplicate component keys not allowed", "/upload/files"),
-        # (True, "","", 422, OPTIONS_DICT_DUPLICATE_TRUEFALSE, "Value error, duplicate component keys not allowed", "/upload/files"),
-        # (True, "","", 422, OPTIONS_DICT_BAD, "Value error, unknown key names", "/upload/files"),
-        # (True, "","", 422, OPTIONS_DICT_EMPTY_LIST, "List should have at least 1 item after validation", "/upload/files"),
-        # (True, "","", 422, OPTIONS_DICT_EMPTY_DICT, "Field required", "/upload/files")
+        (True, "", "", 200, OPTIONS_DICT_ONE, "", "/upload/files", [TESTFILE_1, TESTFILE_2, TESTFILE_3, TESTFILE_4]),
+        (False, "", "", 200, OPTIONS_DICT_ONE, "API key ${apikey} inactive or incorrect.", "/upload/files", [TESTFILE_1]),
+        (True, "", "", 400, OPTIONS_DICT_ONE, "File count of ${num_files} exceeds limit of ${max_files}.", "/upload/files", [TESTFILE_1, TESTFILE_2, TESTFILE_3, TESTFILE_4, TESTFILE_5, TESTFILE_BADEXT]),
+        (True, "","", 200, OPTIONS_DICT_TWO, "", "/upload/files", [TESTFILE_1]),
+        (True, "","", 400, OPTIONS_DICT_TWO, "", "/upload/files", [TESTFILE_1,
+        TESTFILE_BADEXT]),
+        (True, "","", 422, OPTIONS_DICT_DUPLICATE_TRUE, "Value error, duplicate component keys not allowed", "/upload/files", [TESTFILE_1]),
+        (True, "","", 422, OPTIONS_DICT_DUPLICATE_TRUEFALSE, "Value error, duplicate component keys not allowed", "/upload/files", [TESTFILE_1]),
+        (True, "","", 422, OPTIONS_DICT_BADKEY, "Value error, unknown key names", "/upload/files", [TESTFILE_1]),
+        (True, "","", 422, OPTIONS_DICT_EMPTY_LIST, "List should have at least 1 item after validation", "/upload/files", [TESTFILE_1]),
+        (True, "","", 422, OPTIONS_DICT_EMPTY_DICT, "Field required", "/upload/files", [TESTFILE_1]),
+        (True, "","", 422, OPTIONS_DICT_EMPTY_DICT, "Field required", "/upload/files", [])
     ]
 )
 def test_upload_multiple_files(
@@ -389,7 +395,7 @@ def test_upload_multiple_files(
     # MUST REMEMBER TO ALWAYS STRINGIFY DICTS FIRST; JSON={} test client param
     # will accept python dicts; data={} will not!
     response = post_endpoint(url, params={ "apikey": user_key },
-                data={ "options_payload": json.dumps(OPTIONS_DICT_ONE) }, files=file_list
+                data={ "options_payload": json.dumps(options_dict) }, files=file_list
             )
 
     # out, err = capsys.readouterr()
@@ -399,40 +405,32 @@ def test_upload_multiple_files(
     # Assert a valid request, response type is with zip files
     assert response.status_code == status_code
     
-    # NOTE! Attempting to check the contents of the response causes a decoding error,
-    # so these are commented out at the moment
-    # assert response.json()["media_type"] in response.json()
-    # assert response.jsion()["media_type"] == "application/x-zip-compressed"
-
-
-# OLD ----
-# @pytest.mark.parametrize("test_user", [True], indirect=True)
-# def test_upload_multiple_files_single(test_user, capsys):
-#     # Create an active user/API key
-#     user = test_user
-#     path = Path(__file__).parent / TESTFILE_2
+    detail = response.json()["detail"] if status_code != 200 else None
+    if detail:
+        print(">> detail:", detail)
     
-#     files = [("files", open(path, "rb"))]
-
-    
-#     # options_dicts = { "options": [ { "hex_rgb": True }, { "lightdark_hex": False, "mode": "lighten", "percent": 10 } ] }  
-    
-#     json_options_dicts = json.dumps(OPTIONS_DICT_TWO)
-    
-#     response = client.post("/upload/files", 
-#             params={ "apikey": user.api_key }, 
-#             data={ "options_payload": json_options_dicts },
-#             files=files
-#             )
-
-
-#     # out, err = capsys.readouterr()
-#     # print("out:", out)
-#     # print("err:", err)
+    if response.status_code == 200:
+        # For 'OK' response, get header content and verify we have received 
+        # expected values indicating supplied multipart form data
+        headers = response.headers
+        assert headers["content-disposition"] == f"attachment; filename={ZIPFILE_NAME}"
+        assert headers["content-type"] == "application/x-zip-compressed"
         
-#     # Assert a valid request, response type is with zip files
-#     assert response.status_code == status.HTTP_200_OK
-#     # NOTE! Attempting to check the contents of the response causes a decoding error,
-#     # so these are commented out at the moment
-#     # assert response.json()["media_type"] in response.json()
-#     # assert response.jsion()["media_type"] == "application/x-zip-compressed"
+    elif response.status_code == 400:
+        if test_user.active == False:
+            assert detail == Template(message).substitute(apikey=user_key)
+        elif len(files) > MAX_FILES:
+            assert detail == Template(message).substitute(
+                num_files=len(files), max_files=MAX_FILES)           
+        else:
+            exts = []
+            for filename in files:
+                _ext = '.' + filename.split('.')[-1]
+                if _ext not in ALLOWED_EXTENSIONS:
+                    exts.append(f"{_ext}")
+            for each in exts:
+                print(f"• Ext: {each}")
+                assert each not in ALLOWED_EXTENSIONS
+    elif response.status_code == 422:
+        assert message in response.json()["detail"][0]["msg"]
+

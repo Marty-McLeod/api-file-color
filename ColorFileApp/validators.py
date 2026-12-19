@@ -1,11 +1,11 @@
 from pathlib import Path
 from fastapi import UploadFile
-
+from .config import ALLOWED_EXTENSIONS
 
 class DocumentValidator:
     def __init__(self, max_size: 10 * 1024 * 1024): # type: ignore # 10MB max file size
         self.max_size = max_size
-        self.allowed_extensions = { ".xml", ".json", ".txt", ".css", ".js" } # Orig: {'.pdf', '.txt', '.json'}
+        self.allowed_extensions = ALLOWED_EXTENSIONS # Orig: {'.pdf', '.txt', '.json'}
         
     async def validate_file(self, file: UploadFile) -> dict:
         """ Check if the document file is valid """
